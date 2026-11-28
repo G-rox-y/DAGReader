@@ -45,12 +45,16 @@ set(GLFW_INSTALL OFF CACHE INTERNAL "" FORCE)
 set(ONLY_LIBS ON CACHE INTERNAL "" FORCE)
 set(glew-cmake_BUILD_SHARED OFF CACHE INTERNAL "" FORCE)
 set(NFD_INSTALL OFF CACHE BOOL "" FORCE)
+set(VK_BOOTSTRAP_WERROR OFF CACHE INTERNAL "" FORCE)
+set(VK_BOOTSTRAP_TEST OFF CACHE INTERNAL "" FORCE)
 
 if(NOT root_build_type STREQUAL "Debug")
     set(BUILD_UTILS OFF CACHE BOOL "" FORCE)
 endif()
 
 fetch_dep(glfw https://github.com/glfw/glfw 3.3.8)
+fetch_dep(vma https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator v3.5.0)
+fetch_dep(vk-bootstrap https://github.com/charles-lunarg/vk-bootstrap v1.4.369)
 fetch_dep(glew https://github.com/Perlmint/glew-cmake a88b7d7f009abc89c6e25299e6f9a13ca134f7c0)
 fetch_dep(glm https://github.com/g-truc/glm 1.0.3)
 fetch_dep(imgui https://github.com/ocornut/imgui v1.92.8)
@@ -59,7 +63,7 @@ fetch_dep(spdlog https://github.com/gabime/spdlog v1.15.2)
 fetch_dep(inipp https://github.com/mcmtroffaes/inipp 3f224f1eed7a67d5d7e5fc8cab72de02a056b966)
 fetch_dep(rapidcsv https://github.com/d99kris/rapidcsv v8.83)
 
-FetchContent_MakeAvailable(glfw glew glm imgui nfd spdlog inipp rapidcsv)
+FetchContent_MakeAvailable(glfw vma vk-bootstrap glew glm imgui nfd spdlog inipp rapidcsv)
 
 set(CMAKE_BUILD_TYPE "${root_build_type}" CACHE STRING "" FORCE)
 set(CMAKE_CXX_FLAGS "${root_cxx_flags}")
@@ -68,6 +72,9 @@ find_package(OpenMP)
 if(NOT OpenMP_CXX_FOUND)
     message(WARNING "OpenMP not found. Building without CPU multithreading support.")
 endif()
+
+find_package(Vulkan REQUIRED)
+find_program(GLSLANG_VALIDATOR glslangValidator REQUIRED)
 
 # -------------------- END OF DEPENDENCIES
 

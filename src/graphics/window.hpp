@@ -33,7 +33,13 @@ private:
     int m_fb_width, m_fb_height; // framebuffer width and height
 
     void manageInputs();
-    void drawStuff();
+    void setGLFWCallbacks();
+    void drawImguiStuff();
+
+    void initGLFW();
+    void initImgui();
+    void initVulkan();
+    
 public:
     Window(infoExchange* c, int W, int H);
     ~Window();
