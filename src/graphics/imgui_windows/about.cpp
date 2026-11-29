@@ -18,7 +18,7 @@ void about::draw()
     static std::string lines2[] = {
         "DAGReader is a 3D graph visualization tool for genome assembly data, "
         "inspired by Bandage and developed as part of a bachelor's thesis.",
-        "Built from scratch with OpenGL and ImGui to explore interactive rendering "
+        "Built from scratch with Vulkan and ImGui to explore interactive rendering "
         "of large-scale directed acyclic graphs."
     };
 

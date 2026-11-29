@@ -516,7 +516,7 @@ void sidePanel::draw()
             }
             else{
                 if (ImGui::Button("Layout the graph!")){
-                    channel->renderer->clearAll(); // has to be cleared here cause this thread has the opengl context
+                    channel->renderer->clearAll(); // cleared here because the renderer lives on the window thread
                     channel->addControllerTask(LAYOUT_GRAPH);
                     channel->addControllerTask(RESET_GRAPH);
                     channel->addControllerTask(REFRESH_GRAPH);

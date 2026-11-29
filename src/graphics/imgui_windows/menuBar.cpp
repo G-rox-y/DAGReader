@@ -169,9 +169,9 @@ void menuBar::draw()
 
             bool msaa = channel->MSAA_enabled.load();
             if (ImGui::Checkbox("MSAA", &msaa)){
-                if (!msaa) glDisable(GL_MULTISAMPLE);
-                else glEnable(GL_MULTISAMPLE);
                 channel->MSAA_enabled.store(msaa);
+                // request a swapchain/renderpass rebuild on the window thread
+                channel->update_window_vars.store(true);
             }
             ImGui::SameLine();
             HelpMarker("Toggle multialiasing, this may help for graphical performance on larger graphs");

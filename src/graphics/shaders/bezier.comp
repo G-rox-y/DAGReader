@@ -1,4 +1,4 @@
-#version 430 core
+#version 450 core
 
 layout(local_size_x = 64) in;
 
@@ -15,26 +15,27 @@ layout(std430, binding = 2) buffer OutputBuffer {
     float Dists[16];
 };
 
-// generated mesh output 
+// generated mesh output
 struct VertexOut { vec4 pos; vec4 color; };
 layout(std430, binding = 3) buffer MeshOutput { VertexOut verts[]; };
 layout(std430, binding = 4) buffer MeshIndices { uint indices[]; };
 layout(std430, binding = 5) buffer DrawCounts { uint vertCount; uint idxCount; uint selCount; };
 
-// uniforms 
-uniform mat4 MVP;
-uniform int Selection;
-uniform vec3 CamPos;
-uniform float PxPerRad;
-uniform vec3 MouseNear;
-uniform vec3 MouseFar;
+// per-frame uniforms (std140, matches FrameUBO on the C++ side)
+layout(std140, binding = 6) uniform FrameUBO {
+    mat4  MVP;        // offset 0
+    vec4  CamPos;     // offset 64  (.xyz used)
+    vec4  MouseNear;  // offset 80  (.xyz used)
+    vec4  MouseFar;   // offset 96  (.xyz used)
+    float PxPerRad;   // offset 112
+    float Selection;  // offset 116 (0.0 or 1.0)
+};
 
-// constants 
+// constants
 const ivec2 corners[4] = ivec2[](ivec2(-1,-1), ivec2(-1,+1), ivec2(+1,+1), ivec2(+1,-1));
-const ivec2 endCorners[4] = ivec2[](ivec2(+1,+1), ivec2(+1,-1), ivec2(-1,-1), ivec2(-1,+1));
 const float PI = 3.14159265;
 
-// bezier helpers 
+// bezier helpers
 vec3 bezier(vec4 P[4], float u) {
     float o = 1.0 - u;
     return P[0].xyz * (o*o*o) + P[1].xyz * (3.0*u*o*o) + P[2].xyz * (3.0*u*u*o) + P[3].xyz * (u*u*u);
@@ -46,16 +47,16 @@ vec3 bezierDeriv(vec4 P[4], float u) {
     return a*(1.0-u)*(1.0-u) + b*(1.0-u)*u + c*u*u;
 }
 float point2Mouse(vec3 pt) {
-    vec3 dir = normalize(MouseFar - MouseNear);
-    vec3 toN = pt - MouseNear;
-    vec3 closest = MouseNear + dir * dot(toN, dir);
+    vec3 dir = normalize(MouseFar.xyz - MouseNear.xyz);
+    vec3 toN = pt - MouseNear.xyz;
+    vec3 closest = MouseNear.xyz + dir * dot(toN, dir);
     return length(pt - closest);
 }
 
 // tess level logic
 float computeTess(ControlPoints b, float halfExt) {
     vec3 c[4], d[4];
-    for (int i = 0; i < 4; i++) c[i] = b.P[i].xyz - CamPos;
+    for (int i = 0; i < 4; i++) c[i] = b.P[i].xyz - CamPos.xyz;
 
     bool veryClose = false;
     for (int i = 0; i < 4; i++) if (length(c[i]) < 1e-4) veryClose = true;
@@ -99,7 +100,7 @@ float computeTess(ControlPoints b, float halfExt) {
     return clamp(tess, 2.0, maxAllowedTess);
 }
 
-// i = corner index, used only for body shading (i%2==0 → darken)
+// i = corner index, used only for body shading (i%2==0 -> darken)
 VertexOut makePoint(vec3 p, vec3 N, vec3 B, vec2 h, ivec2 cor, vec4 col, bool end, int i) {
     vec3 world = p + h.x * cor.x * N + h.y * cor.y * B;
     vec4 c = col;
@@ -135,14 +136,14 @@ void main() {
     vec3 prevB = normalize(cross(prevT, prevN));
 
     float prevDist  = point2Mouse(prevPos);
-    bool prevHover = Selection != 0 && prevDist < a.halfExt.x * 9.0;
+    bool prevHover = Selection != 0.0 && prevDist < a.halfExt.x * 9.0;
     vec4 prevColor = prevHover ? unpackUnorm4x8(-a.color) : baseColor;
 
     if (prevHover) {
         uint ac = atomicAdd(selCount, 1);
         if (ac < 16) {
             IDs[ac] = int(idx);
-            Dists[ac] = prevDist; 
+            Dists[ac] = prevDist;
         }
     }
 
@@ -182,7 +183,7 @@ void main() {
         vec3 B = normalize(cross(T, N));
 
         float idist = point2Mouse(pos);
-        bool hover = Selection != 0 && idist < a.halfExt.x * 9.0;
+        bool hover = Selection != 0.0 && idist < a.halfExt.x * 9.0;
         vec4 ptCol = hover ? unpackUnorm4x8(-a.color) : baseColor;
 
         if (hover) {

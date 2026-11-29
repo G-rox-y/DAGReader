@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.25)
 
 # project init
 project(DAGReader VERSION 1.0.5)
@@ -43,7 +43,6 @@ set(GLFW_BUILD_TESTS OFF CACHE INTERNAL "" FORCE)
 set(GLFW_BUILD_DOCS OFF CACHE INTERNAL "" FORCE)
 set(GLFW_INSTALL OFF CACHE INTERNAL "" FORCE)
 set(ONLY_LIBS ON CACHE INTERNAL "" FORCE)
-set(glew-cmake_BUILD_SHARED OFF CACHE INTERNAL "" FORCE)
 set(NFD_INSTALL OFF CACHE BOOL "" FORCE)
 set(VK_BOOTSTRAP_WERROR OFF CACHE INTERNAL "" FORCE)
 set(VK_BOOTSTRAP_TEST OFF CACHE INTERNAL "" FORCE)
@@ -55,7 +54,6 @@ endif()
 fetch_dep(glfw https://github.com/glfw/glfw 3.3.8)
 fetch_dep(vma https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator v3.5.0)
 fetch_dep(vk-bootstrap https://github.com/charles-lunarg/vk-bootstrap v1.4.369)
-fetch_dep(glew https://github.com/Perlmint/glew-cmake a88b7d7f009abc89c6e25299e6f9a13ca134f7c0)
 fetch_dep(glm https://github.com/g-truc/glm 1.0.3)
 fetch_dep(imgui https://github.com/ocornut/imgui v1.92.8)
 fetch_dep(nfd https://github.com/btzy/nativefiledialog-extended v1.3.0)
@@ -63,7 +61,7 @@ fetch_dep(spdlog https://github.com/gabime/spdlog v1.15.2)
 fetch_dep(inipp https://github.com/mcmtroffaes/inipp 3f224f1eed7a67d5d7e5fc8cab72de02a056b966)
 fetch_dep(rapidcsv https://github.com/d99kris/rapidcsv v8.83)
 
-FetchContent_MakeAvailable(glfw vma vk-bootstrap glew glm imgui nfd spdlog inipp rapidcsv)
+FetchContent_MakeAvailable(glfw vma vk-bootstrap glm imgui nfd spdlog inipp rapidcsv)
 
 set(CMAKE_BUILD_TYPE "${root_build_type}" CACHE STRING "" FORCE)
 set(CMAKE_CXX_FLAGS "${root_cxx_flags}")
@@ -100,23 +98,43 @@ if(DEFINED DAGReader_VERSION_PATCH)
   string(APPEND DAGReader_VERSION_STRING ".${DAGReader_VERSION_PATCH}")
 endif()
 configure_file("${CMAKE_SOURCE_DIR}/src/cmakevars.hpp.in" "${PROJECT_BINARY_DIR}/src/cmakevars.hpp")
-# ------ 
+# ------
 
-# add shaders
-add_custom_command(
-    OUTPUT
-        ${CMAKE_BINARY_DIR}/src/shaderEmbed.cpp
-    COMMAND ${CMAKE_COMMAND} 
-        -DINPUT_VERT=${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex.glsl
-        -DINPUT_FRAG=${CMAKE_SOURCE_DIR}/src/graphics/shaders/fragment.glsl
-        -DINPUT_BEZIER=${CMAKE_SOURCE_DIR}/src/graphics/shaders/bezier.glsl
-        -DOUTPUT_FILE=${CMAKE_BINARY_DIR}/src/shaderEmbed.cpp
-        -P ${CMAKE_SOURCE_DIR}/src/graphics/shaders/shaderEmbed.cmake
-    DEPENDS 
-        ${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex.glsl
-        ${CMAKE_SOURCE_DIR}/src/graphics/shaders/fragment.glsl
-        ${CMAKE_SOURCE_DIR}/src/graphics/shaders/bezier.glsl
+# compile shaders, then embed them as arrays
+set(SHADER_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/bezier.comp
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex.vert
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/fragment.frag
 )
+
+set(GENERATED_SHADER_SOURCES)
+foreach(shader_src ${SHADER_SOURCES})
+    get_filename_component(shader_name "${shader_src}" NAME)
+    string(REPLACE "." "_" cpp_name "${shader_name}")
+    set(spv_file "${PROJECT_BINARY_DIR}/src/${shader_name}.spv")
+    set(cpp_file "${PROJECT_BINARY_DIR}/src/${cpp_name}.cpp")
+    set(hpp_file "${PROJECT_BINARY_DIR}/src/${cpp_name}.hpp")
+
+    add_custom_command(
+        OUTPUT ${spv_file}
+        COMMAND ${GLSLANG_VALIDATOR} -V ${shader_src} -o ${spv_file}
+        DEPENDS ${shader_src}
+        COMMENT "Compiling ${shader_name}"
+    )
+    add_custom_command(
+        OUTPUT ${cpp_file} ${hpp_file}
+        COMMAND ${CMAKE_COMMAND}
+            -DSPV_FILE=${spv_file}
+            -DNAME=${cpp_name}
+            -DOUTPUT_CPP=${cpp_file}
+            -DOUTPUT_HPP=${hpp_file}
+            -P ${CMAKE_SOURCE_DIR}/cmake/SpvToCpp.cmake
+        DEPENDS ${spv_file}
+        COMMENT "Embedding ${shader_name} -> ${cpp_name}"
+    )
+    list(APPEND GENERATED_SHADER_SOURCES ${cpp_file})
+endforeach()
+target_sources(${PROJECT_NAME} PRIVATE ${GENERATED_SHADER_SOURCES})
 
 # Embed the license into the code
 file(READ "${CMAKE_SOURCE_DIR}/LICENSE" licenseText)
@@ -124,7 +142,7 @@ foreach(var licenseText)
     string(REPLACE "\"" "\\\"" ${var} "${${var}}") # escape quotation marks
     string(REPLACE "\n" "\\n\"\n\"" ${var} "${${var}}") # convert newline characters
 endforeach()
-file(WRITE "${CMAKE_BINARY_DIR}/src/licenseText.cpp" "const char* licenseText = \"${licenseText}\";\n\n")
+file(WRITE "${PROJECT_BINARY_DIR}/src/licenseText.cpp" "const char* licenseText = \"${licenseText}\";\n\n")
 
 # add imguis code since they dont have their own (useable) cmake
 target_sources(${PROJECT_NAME} PRIVATE
@@ -134,15 +152,13 @@ target_sources(${PROJECT_NAME} PRIVATE
     "${imgui_SOURCE_DIR}/imgui_tables.cpp"
     "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
     "${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp"
-    "${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp"
-    "${PROJECT_BINARY_DIR}/src/shaderEmbed.cpp" # this is where the shaders get added to
+    "${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp"
     "${PROJECT_BINARY_DIR}/src/licenseText.cpp" # this is where the license gets added to
 )
 
 # include dependencies
 target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
     "${glm_SOURCE_DIR}/"
-    "${glew_SOURCE_DIR}/include/"
     "${glfw_SOURCE_DIR}/include/"
     "${imgui_SOURCE_DIR}/"
     "${imgui_SOURCE_DIR}/backends/"
@@ -155,7 +171,11 @@ target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
 
 # link libraries to the executable
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    "glfw;libglew_static;nfd;inipp"
+    "glfw;nfd;inipp"
+    Vulkan::Vulkan
+    vk-bootstrap
+    GPUOpen::VulkanMemoryAllocator
+    glm::glm
 )
 
 if(OpenMP_CXX_FOUND)
@@ -167,6 +187,9 @@ endif()
 target_compile_definitions(${PROJECT_NAME} PUBLIC
     NFD_THROWS_EXCEPTIONS # for the nfd-extended library
     GLM_ENABLE_EXPERIMENTAL
+    # Vulkan-Hpp static dispatch: we link the Vulkan loader directly (no volk),
+    # so the default dispatcher is statically resolved against the linked symbols.
+    VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=0
 )
 
 if (CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "DebugRelease")

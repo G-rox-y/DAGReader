@@ -6,9 +6,7 @@
 
 DAGReader is a desktop bioinformatics tool that reads [Graphical Fragment Assembly (GFA)](https://github.com/GFA-spec/GFA-spec) files and renders the underlying assembly graphs in three dimensions. It is inspired by [Bandage](https://rrwick.github.io/Bandage/) but built from the ground up as a native 3D viewer with real-time layout, selection, and exploration.
 
-![License](https://img.shields.io/badge/license-zlib-blue)
-![C++](https://img.shields.io/badge/C%2B%2B-20-blue)
-[![CMake](https://img.shields.io/badge/build-CMake-green)]()
+![License](https://img.shields.io/badge/license-zlib-blue)![C++](https://img.shields.io/badge/C%2B%2B-20-blue)![CMake](https://img.shields.io/badge/build-CMake-green)
 
 ## Why DAGReader?
 
@@ -21,31 +19,42 @@ The code has been optimized for efficiency and works well for large graphs.
 
 ## Features
 
-- **Native 3D rendering** — OpenGL 4.3+ pipeline with tessellation and geometry shaders; edges are drawn as curved 3D tubes, not flat lines.
-- **GRIP layout engine** — Multi-scale force-directed placement (Kamada–Kawai + Fruchterman–Reingold) accelerated with OpenMP.
-- **GFA v1.0 support** — Parses segments, links, containments, and paths. Optional *minimal memory mode* skips large optional fields to help fit huge graphs in RAM.
-- **Interactive GUI (Dear ImGui)** — Fully controllable side panel with:
-  - Live layout parameter tuning (rounds, temperature, scaling)
-  - Appearance controls (colors, widths, randomization)
-  - Subgraph visibility & selection tables
-  - Search by name (strict + fuzzy) across segments, links, paths, and containments
-  - Dynamic coloring of segments by their properties (depth/length)
-- **Selection & inspection** — Click to select segments/links; view metadata, sequence data, and CIGAR strings in floating HUDs.
-- **Camera controls** — Free-fly, pan, rotate, zoom, and *orbit* around selections.
-- **Linux & Windows compatible** — macOS planned down the line.
+*   **Native 3D rendering** — Vulkan pipeline with compute-shader mesh generation; edges are drawn as curved 3D tubes, not flat lines.
+    
+*   **GRIP layout engine** — Multi-scale force-directed placement (Kamada–Kawai + Fruchterman–Reingold) accelerated with OpenMP.
+    
+*   **GFA v1.0 support** — Parses segments, links, containments, and paths. Optional _minimal memory mode_ skips large optional fields to help fit huge graphs in RAM.
+    
+*   **Interactive GUI (Dear ImGui)** — Fully controllable side panel with:
+    
+    *   Live layout parameter tuning (rounds, temperature, scaling)
+        
+    *   Appearance controls (colors, widths, randomization)
+        
+    *   Subgraph visibility & selection tables
+        
+    *   Search by name (strict + fuzzy) across segments, links, paths, and containments
+        
+    *   Dynamic coloring of segments by their properties (depth/length)
+        
+*   **Selection & inspection** — Click to select segments/links; view metadata, sequence data, and CIGAR strings in floating HUDs.
+    
+*   **Camera controls** — Free-fly, pan, rotate, zoom, and _orbit_ around selections.
+    
+*   **Linux & Windows compatible** — macOS planned down the line.
+    
 
 ## Quick Start
 
 ### Dependencies
 
-You only need **CMake**, **git**, and a **C++20 compiler**. All other dependencies (GLFW, GLEW, GLM, Dear ImGui, nativefiledialog-extended, spdlog, inipp) are fetched automatically via CMake `FetchContent`.
+You only need **CMake**, **git**, a **C++20 compiler**, a **GLSL validator** and the **Vulkan loader + headers** (`libvulkan-dev`). All other dependencies (GLFW, vk-bootstrap, VulkanMemoryAllocator, GLM, Dear ImGui, nativefiledialog-extended, spdlog, inipp) are fetched automatically via CMake `FetchContent`.
 
 | Platform | Install command |
-|----------|-----------------|
+| --- | --- |
 | Debian / Ubuntu | `sudo apt update && sudo apt install cmake git build-essential libomp-dev` |
 | Fedora | `sudo dnf install cmake git gcc-c++ libomp-devel` |
 | Arch | `sudo pacman -Syu cmake git base-devel openmp` |
-
 
 ### Build
 
@@ -69,20 +78,26 @@ cmake --build build -j
 
 ## Windows Build (MSYS2)
 
-1. Install [MSYS2](https://www.msys2.org/) and open the **UCRT64** shell.
-2. Update the environment: `pacman -Syu`
-3. Install toolchains:
-   ```bash
-   pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
-   ```
-4. Build:
-   ```bash
-   cd /c/path/to/DAGReader
-   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-   cmake --build build -j
-   ./build/DAGReader.exe
-   ```
-
+1.  Install [MSYS2](https://www.msys2.org/) and open the **UCRT64** shell.
+    
+2.  Update the environment: `pacman -Syu`
+    
+3.  Install toolchains and Vulkan dependencies:
+    
+    ```bash
+    pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+    pacman -S --needed mingw-w64-ucrt-x86_64-vulkan-loader mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-glslang
+    ```
+    
+4.  Build:
+    
+    ```bash
+    cd /c/path/to/DAGReader
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build build -j
+    ./build/DAGReader.exe
+    ```
+    
 
 ## Full Dependency Reference
 
@@ -91,81 +106,90 @@ If the minimal install above fails during the CMake configuration step, your sys
 ### What you need and why
 
 | Requirement | Needed by | Typical package names |
-|---|---|---|
+| --- | --- | --- |
 | **CMake** ≥ 3.24 | Build system | `cmake` |
 | **Git** | Fetching dependencies | `git` |
-| **C++20 compiler** | The project itself | `build-essential`, `gcc-c++`, `mingw-w64-ucrt-x86_64-gcc` |
-| **OpenMP** *(optional)* | GRIP layout acceleration | `libomp-dev`, `libomp-devel`, `openmp` |
-| **pkg-config / pkgconf** | NFD, GLEW, GLFW discovery | `pkg-config`, `pkgconf-pkg-config`, `pkgconf` |
-| **OpenGL / Mesa dev headers** | GLEW + OpenGL context | `libgl1-mesa-dev`, `mesa-libGL-devel`, `mesa` |
+| **C++20 compiler** | The project itself | `build-essential`, `gcc-c++` |
+| **OpenMP** _(optional)_ | GRIP layout acceleration | `libomp-dev`(Debian) , `libomp-devel`(Fedora), `openmp` (Arch) |
+| **pkg-config / pkgconf** | NFD, GLFW discovery | `pkg-config`(Debian), `pkgconf-pkg-config`(Fedora), `pkgconf` (Arch) |
+| **Vulkan loader + dev headers** | Vulkan rendering | `libvulkan-dev`, `vulkan-loader-devel`, `vulkan-tools` (or the [LunarG Vulkan SDK](https://vulkan.lunarg.com/)) |
+| **Vulkan driver (runtime)** | Vulkan ICD / GPU driver for execution | `mesa-vulkan-drivers` (Debian/Fedora), `vulkan-intel`/`vulkan-radeon` (Arch). |
+| **glslangValidator** | Compiling GLSL to SPIR-V at build time | `glslang-tools` (Debian), `glslang` (Fedora/Arch), or the [LunarG Vulkan SDK](https://vulkan.lunarg.com/) |
 | **X11 development libraries** | GLFW on X11 | `libxrandr-dev`, `libxinerama-dev`, `libxcursor-dev`, `libxi-dev` |
-| **Wayland dev libraries** *(optional)* | GLFW on Wayland | `libwayland-dev`, `wayland-protocols` |
-| **GTK3 development files** | nativefiledialog-extended (file dialogs on Linux) | `libgtk-3-dev`, `gtk3-devel`, `gtk3` |
+| **Wayland dev libraries** _(optional)_ | GLFW on Wayland | `libwayland-dev`, `wayland-protocols` |
+| **GTK3 development files** | nativefiledialog-extended (file dialogs on Linux) | `libgtk-3-dev`(Debian), `gtk3-devel`(Fedora), `gtk3` (Arch) |
 
 ### Per-distro copy-paste commands
 
 Use the block that matches your distribution if the Quick Start table was insufficient.
 
 #### Debian / Ubuntu / Mint
+
 ```bash
 sudo apt update && sudo apt install -y \
   cmake git build-essential libomp-dev \
-  pkg-config libgl1-mesa-dev \
+  pkg-config libvulkan-dev glslang-tools mesa-vulkan-drivers \
   libgtk-3-dev \
   libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev \
   libwayland-dev wayland-protocols
 ```
 
 #### Fedora
+
 ```bash
 sudo dnf install -y \
   cmake git gcc-c++ libomp-devel \
-  pkgconf-pkg-config mesa-libGL-devel \
+  pkgconf-pkg-config vulkan-loader-devel vulkan-tools glslang mesa-vulkan-drivers \
   gtk3-devel \
   libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libxkbcommon-devel \
   wayland-devel wayland-protocols-devel
 ```
 
 #### Arch / Manjaro
+
 ```bash
 sudo pacman -Syu --needed \
   cmake git base-devel openmp \
-  pkgconf mesa \
+  pkgconf vulkan-tools vulkan-headers glslang vulkan-intel vulkan-radeon \
   gtk3 \
   libxrandr libxinerama libxcursor libxi libxkbcommon \
   wayland wayland-protocols
 ```
 
-
 ## Technical Overview
 
-- **Renderer:** Custom OpenGL backend using programmable pipeline (vertex → tessellation control → tessellation evaluation → geometry → fragment). Edges are rendered as variable-width Bézier tube segments with normal-based lighting hints directly in the geometry shader.
-- **Layout:** GRIP builds a hierarchy of filtered graphs and places vertices from coarse to fine, combining Kamada–Kawai neighborhood forces with Fruchterman–Reingold repulsion. Parameters are exposed in the UI for experimentation.
-- **Threading:** Multi-threaded architecture with a dedicated window/render thread and a controller thread that handles file I/O, parsing, and layout computation. Communication is via a lock-free-ish channel with condition variables and atomics.
-- **Parser:** Hand-written GFA parser with strict validation warnings. Can perform reverse-lookup by name, fuzzy matching, and on-demand sequence/CIGAR streaming.
+*   **Renderer:** Custom Vulkan backend. A compute shader tessellates each Bézier edge into a variable-width 3D tube mesh (vertices + indices), which a simple vertex/fragment pair then rasterizes. Edges are rendered as curved 3D tubes with normal-based lighting hints computed in the compute shader.
+    
+*   **Layout:** GRIP builds a hierarchy of filtered graphs and places vertices from coarse to fine, combining Kamada–Kawai neighborhood forces with Fruchterman–Reingold repulsion. Parameters are exposed in the UI for experimentation.
+    
+*   **Threading:** Multi-threaded architecture with a dedicated window/render thread and a controller thread that handles file I/O, parsing, and layout computation.
+    
+*   **Parser:** Hand-written GFA parser with strict validation warnings. Can perform reverse-lookup by name, fuzzy matching, and on-demand sequence/CIGAR streaming.
+    
 
 ## License & Credits
 
-DAGReader is licensed under the **[zlib License](LICENSE)**.
+DAGReader is licensed under the [**zlib License**](LICENSE).
 
 Created by **Petar Dušević** with mentorship from **Krešimir Križanović**.
 
 ### Acknowledgments
 
-The exsistance of the following open-source projects has greatly helped in the creation of DAGReader:
+The existence of the following open-source projects has greatly helped in the creation of DAGReader:
 
 | Project | Purpose |
-|---------|---------|
+| --- | --- |
 | [GLFW](https://github.com/glfw/glfw) | Windowing and input handling |
-| [glew-cmake](https://github.com/Perlmint/glew-cmake) | OpenGL extension loading |
+| [Vulkan](https://www.khronos.org/vulkan/) | Cross-platform 3D graphics/compute API |
+| [vk-bootstrap](https://github.com/charles-lunarg/vk-bootstrap) | Vulkan instance/device/swapchain bootstrap |
+| [VulkanMemoryAllocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator) | GPU memory allocation |
 | [GLM](https://github.com/g-truc/glm) | Graphics math library |
 | [Dear ImGui](https://github.com/ocornut/imgui) | Immediate-mode GUI |
 | [nativefiledialog-extended](https://github.com/btzy/nativefiledialog-extended) | Cross-platform native file dialogs |
 | [spdlog](https://github.com/gabime/spdlog) | Fast C++ logging |
 | [inipp](https://github.com/mcmtroffaes/inipp) | Simple INI file parsing |
 
-The embedded UI font is Roboto Medium, distributed alongside Dear ImGui.
-Optional multithreading support is provided by OpenMP.
+The embedded UI font is Roboto Medium, distributed alongside Dear ImGui. Optional multi-threading support is provided by OpenMP.
 
 ## Get involved
 
