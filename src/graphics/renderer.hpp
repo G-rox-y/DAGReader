@@ -139,7 +139,6 @@ private:
 
     // vulkan helpers
     void createVulkanResources();
-    void destroyVulkanResources();
     void rebuildPipelines();
 public:
     Renderer();
@@ -153,6 +152,9 @@ public:
 
     // connect to the Vulkan context owned by the Window (call once, before draw)
     void initVulkan(const VulkanContext& ctx);
+
+    void destroyVulkanResources();
+
     // called by the window when the render pass / sample count changed
     void onRenderPassChanged(const VulkanContext& ctx);
 

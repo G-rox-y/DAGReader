@@ -63,6 +63,11 @@ private:
     VkDeviceMemory  m_depthMem = VK_NULL_HANDLE;
     VkImageView     m_depthView = VK_NULL_HANDLE;
 
+    // around m_depthMem
+    VkImage        m_msaaColorImage = VK_NULL_HANDLE;
+    VkDeviceMemory m_msaaColorMem = VK_NULL_HANDLE;
+    VkImageView    m_msaaColorView = VK_NULL_HANDLE;
+
     VkCommandPool   m_cmdPool = VK_NULL_HANDLE;
     VkCommandBuffer m_cmd = VK_NULL_HANDLE;
 

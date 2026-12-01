@@ -243,7 +243,7 @@ void Window::initGLFW()
     glfwSetWindowIcon(m_window, 0, NULL); // TODO: make an icon
 }
 
-[[maybe_unused]] VkSampleCountFlagBits Window::pickSampleCount() const
+VkSampleCountFlagBits Window::pickSampleCount() const
 {
     if (!channel->MSAA_enabled.load()) return VK_SAMPLE_COUNT_1_BIT;
     VkSampleCountFlags counts = 0;
@@ -262,19 +262,17 @@ void Window::createSwapchainAndFramebuffer()
     // destroy any previous swapchain resources
     destroySwapchainAndFramebuffer();
 
-    // --- swapchain via vk-bootstrap ---
+    // --- swapchain creation ---
     int w = m_fb_width, h = m_fb_height;
     if (w <= 0 || h <= 0){ w = 1; h = 1; }
 
-    // NOTE: Full Vulkan MSAA needs an extra color attachment image (the swapchain
-    // images are 1x). To keep this port minimal we render at 1x; the MSAA toggle
-    // in the menu still updates channel->MSAA_enabled for a future MSAA path.
-    m_sampleCount = VK_SAMPLE_COUNT_1_BIT;
+    m_sampleCount = pickSampleCount();
 
     vkb::SwapchainBuilder sb(m_vkbDev);
     auto sr = sb
         .set_desired_extent(w, h)
-        .use_default_format_selection()
+        .set_desired_format(VkSurfaceFormatKHR{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
+        .add_fallback_format(VkSurfaceFormatKHR{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
         .set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR)
         .add_image_usage_flags(VK_IMAGE_USAGE_TRANSFER_DST_BIT) // allow clears/transfers
         .build();
@@ -287,9 +285,11 @@ void Window::createSwapchainAndFramebuffer()
     m_extent = VkExtent2D{m_vkbSwap.extent};
     m_colorFormat = static_cast<VkFormat>(m_vkbSwap.image_format);
 
-    // swapchain image views (owned by vkb swapchain, freed by vkb::destroy_swapchain)
     auto viewsRet = m_vkbSwap.get_image_views();
-    if (!viewsRet){ spdlog::error("swapchain get_image_views failed"); throw std::runtime_error("swapchain views"); }
+    if (!viewsRet){
+        spdlog::error("swapchain get_image_views failed");
+        throw std::runtime_error("swapchain views");
+    }
     m_swapImageViews = viewsRet.value();
 
     // --- depth image + view ---
@@ -311,8 +311,7 @@ void Window::createSwapchainAndFramebuffer()
     VkMemoryAllocateInfo mai{};
     mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     mai.allocationSize = req.size;
-    mai.memoryTypeIndex = findMemoryType(m_physDevice, req.memoryTypeBits,
-        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    mai.memoryTypeIndex = findMemoryType(m_physDevice, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     checkVk(vkAllocateMemory(m_device, &mai, nullptr, &m_depthMem), "vkAllocateMemory(depth)");
     checkVk(vkBindImageMemory(m_device, m_depthImage, m_depthMem, 0), "vkBindImageMemory(depth)");
 
@@ -330,18 +329,51 @@ void Window::createSwapchainAndFramebuffer()
     ivci.subresourceRange.layerCount = 1;
     checkVk(vkCreateImageView(m_device, &ivci, nullptr, &m_depthView), "vkCreateImageView(depth)");
 
-    // --- render pass: color + depth (1x, no resolve) ---
-    VkAttachmentDescription attachments[2] = {};
-    // color
+    // --- MSAA color target (only when MSAA is enabled) ---
+    if (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) {
+        VkImageCreateInfo ici{};
+        ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        ici.imageType = VK_IMAGE_TYPE_2D;
+        ici.format = m_colorFormat;
+        ici.extent = {m_extent.width, m_extent.height, 1};
+        ici.mipLevels = 1;
+        ici.arrayLayers = 1;
+        ici.samples = m_sampleCount;
+        ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
+        ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        checkVk(vkCreateImage(m_device, &ici, nullptr, &m_msaaColorImage), "vkCreateImage(msaaColor)");
+        VkMemoryRequirements req;
+        vkGetImageMemoryRequirements(m_device, m_msaaColorImage, &req);
+        VkMemoryAllocateInfo mai{};
+        mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        mai.allocationSize = req.size;
+        mai.memoryTypeIndex = findMemoryType(m_physDevice, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        checkVk(vkAllocateMemory(m_device, &mai, nullptr, &m_msaaColorMem), "vkAllocateMemory(msaaColor)");
+        checkVk(vkBindImageMemory(m_device, m_msaaColorImage, m_msaaColorMem, 0), "vkBindImageMemory(msaaColor)");
+
+        VkImageViewCreateInfo ivci{};
+        ivci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        ivci.image = m_msaaColorImage;
+        ivci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        ivci.format = m_colorFormat;
+        ivci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        checkVk(vkCreateImageView(m_device, &ivci, nullptr, &m_msaaColorView), "vkCreateImageView(msaaColor)");
+    }
+
+    VkAttachmentDescription attachments[3] = {};
+
+    // 0: color (MSAA if enabled, otherwise direct-to-swapchain)
     attachments[0].format = m_colorFormat;
     attachments[0].samples = m_sampleCount;
     attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    attachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    // depth
+    attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    // 1: depth (always same sample count as color)
     attachments[1].format = m_depthFormat;
     attachments[1].samples = m_sampleCount;
     attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -351,18 +383,33 @@ void Window::createSwapchainAndFramebuffer()
     attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
-    VkAttachmentReference colorRef{};
-    colorRef.attachment = 0;
-    colorRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    VkAttachmentReference depthRef{};
-    depthRef.attachment = 1;
-    depthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    uint32_t attachmentCount = 2;
+    VkAttachmentReference resolveRef{};
+    if (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) {
+        // 2: resolve target (the swapchain image, 1x, stored for presentation)
+        attachments[2].format = m_colorFormat;
+        attachments[2].samples = VK_SAMPLE_COUNT_1_BIT;
+        attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        attachments[2].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[2].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[2].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        attachmentCount = 3;
+
+        resolveRef.attachment = 2;
+        resolveRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    }
+
+    VkAttachmentReference colorRef{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference depthRef{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
 
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &colorRef;
     subpass.pDepthStencilAttachment = &depthRef;
+    subpass.pResolveAttachments = (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) ? &resolveRef : nullptr;
 
     VkSubpassDependency dep{};
     dep.srcSubpass = VK_SUBPASS_EXTERNAL;
@@ -374,7 +421,7 @@ void Window::createSwapchainAndFramebuffer()
 
     VkRenderPassCreateInfo rpci{};
     rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-    rpci.attachmentCount = 2;
+    rpci.attachmentCount = attachmentCount;
     rpci.pAttachments = attachments;
     rpci.subpassCount = 1;
     rpci.pSubpasses = &subpass;
@@ -382,14 +429,23 @@ void Window::createSwapchainAndFramebuffer()
     rpci.pDependencies = &dep;
     checkVk(vkCreateRenderPass(m_device, &rpci, nullptr, &m_renderPass), "vkCreateRenderPass");
 
-    // --- framebuffers (one per swapchain image view) ---
     m_framebuffers.resize(m_swapImageViews.size());
     for (size_t i = 0; i < m_swapImageViews.size(); i++){
-        VkImageView att[2] = {m_swapImageViews[i], m_depthView};
+        VkImageView att[3];
+        uint32_t attCount = 2;
+        if (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) {
+            att[0] = m_msaaColorView;       // MSAA render target
+            att[2] = m_swapImageViews[i];   // resolve target
+            attCount = 3;
+        } else {
+            att[0] = m_swapImageViews[i];   // direct-to-swapchain
+        }
+        att[1] = m_depthView;
+
         VkFramebufferCreateInfo fbci{};
         fbci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         fbci.renderPass = m_renderPass;
-        fbci.attachmentCount = 2;
+        fbci.attachmentCount = attCount;
         fbci.pAttachments = att;
         fbci.width = m_extent.width;
         fbci.height = m_extent.height;
@@ -425,25 +481,65 @@ void Window::createSwapchainAndFramebuffer()
     m_rendererCtx.sampleCount = m_sampleCount;
     m_rendererCtx.MSAA_enabled = channel->MSAA_enabled.load();
     if (channel->renderer) channel->renderer->onRenderPassChanged(m_rendererCtx);
+
+    // ImGui's main pipeline must match the new render pass and sample count
+    if (ImGui::GetCurrentContext()) {
+        ImGui_ImplVulkan_PipelineInfo pi{};
+        pi.RenderPass = m_renderPass;
+        pi.Subpass = 0;
+        pi.MSAASamples = m_sampleCount;
+        ImGui_ImplVulkan_CreateMainPipeline(&pi);
+    }
 }
 
 void Window::destroySwapchainAndFramebuffer()
 {
     if (!m_device) return;
     vkDeviceWaitIdle(m_device);
-    for (auto fb : m_framebuffers) if (fb) vkDestroyFramebuffer(m_device, fb, nullptr);
+    
+    for (auto fb : m_framebuffers)
+        if (fb) vkDestroyFramebuffer(m_device, fb, nullptr);
     m_framebuffers.clear();
-    if (m_renderPass){ vkDestroyRenderPass(m_device, m_renderPass, nullptr); m_renderPass = VK_NULL_HANDLE; }
-    if (m_depthView){ vkDestroyImageView(m_device, m_depthView, nullptr); m_depthView = VK_NULL_HANDLE; }
-    if (m_depthImage){ vkDestroyImage(m_device, m_depthImage, nullptr); m_depthImage = VK_NULL_HANDLE; }
-    if (m_depthMem){ vkFreeMemory(m_device, m_depthMem, nullptr); m_depthMem = VK_NULL_HANDLE; }
-    // swapchain image views are owned by vkb::Swapchain; destroy via vkb
-    if (m_vkbSwap.swapchain){
+    
+    if (m_renderPass){
+        vkDestroyRenderPass(m_device, m_renderPass, nullptr);
+        m_renderPass = VK_NULL_HANDLE;
+    }
+    if (m_depthView){
+        vkDestroyImageView(m_device, m_depthView, nullptr);
+        m_depthView = VK_NULL_HANDLE;
+    }
+    if (m_depthImage){
+        vkDestroyImage(m_device, m_depthImage, nullptr);
+        m_depthImage = VK_NULL_HANDLE;
+    }
+    if (m_depthMem){
+        vkFreeMemory(m_device, m_depthMem, nullptr);
+        m_depthMem = VK_NULL_HANDLE;
+    }
+    if (m_msaaColorView){
+        vkDestroyImageView(m_device, m_msaaColorView, nullptr);
+        m_msaaColorView = VK_NULL_HANDLE;
+    }
+    if (m_msaaColorImage){
+        vkDestroyImage(m_device, m_msaaColorImage, nullptr);
+        m_msaaColorImage = VK_NULL_HANDLE;
+    }
+    if (m_msaaColorMem){
+        vkFreeMemory(m_device, m_msaaColorMem, nullptr);
+        m_msaaColorMem = VK_NULL_HANDLE;
+    }
+
+    if (!m_swapImageViews.empty()) {
+        m_vkbSwap.destroy_image_views(m_swapImageViews);
+        m_swapImageViews.clear();
+    }
+
+    if (m_vkbSwap.swapchain) {
         vkb::destroy_swapchain(m_vkbSwap);
         m_vkbSwap = {};
         m_swapchain = VK_NULL_HANDLE;
     }
-    m_swapImageViews.clear();
 }
 
 void Window::recreateSwapchain()
@@ -454,18 +550,28 @@ void Window::recreateSwapchain()
 
 void Window::initVulkan()
 {
-    // --- instance via vk-bootstrap ---
     vkb::InstanceBuilder ib;
+#ifdef DEBUG_LOGGING
     auto ir = ib
         .set_app_name("DAGReader")
         .require_api_version(1, 2, 0)
         .request_validation_layers(true)
         .use_default_debug_messenger()
         .build();
+#else
+    auto ir = ib
+        .set_app_name("DAGReader")
+        .require_api_version(1, 2, 0)
+        .build();
+#endif
     if (!ir){ spdlog::error("vkb instance build failed: {}", ir.error().message()); throw std::runtime_error("vkb instance"); }
     m_vkbInst = ir.value();
     m_instance = m_vkbInst.instance;
+#ifdef DEBUG_LOGGING
     spdlog::info("Vulkan instance created (validation layers enabled)");
+#else
+    spdlog::info("Vulkan instance created");
+#endif
 
     // --- surface ---
     if (glfwCreateWindowSurface(m_instance, m_window, nullptr, &m_surface) != VK_SUCCESS)
@@ -478,12 +584,18 @@ void Window::initVulkan()
         .set_minimum_version(1, 2)
         .add_required_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME)
         .select();
-    if (!pr){ spdlog::error("vkb physical device select failed: {}", pr.error().message()); throw std::runtime_error("vkb phys"); }
+    if (!pr) {
+        spdlog::error("vkb physical device select failed: {}", pr.error().message());
+        throw std::runtime_error("vkb phys");
+    }
     auto vkbPhys = pr.value();
 
     vkb::DeviceBuilder db(vkbPhys);
     auto dr = db.build();
-    if (!dr){ spdlog::error("vkb device build failed: {}", dr.error().message()); throw std::runtime_error("vkb dev"); }
+    if (!dr) {
+        spdlog::error("vkb device build failed: {}", dr.error().message());
+        throw std::runtime_error("vkb dev");
+    }
     m_vkbDev = dr.value();
     m_device = m_vkbDev.device;
     m_physDevice = m_vkbDev.physical_device.physical_device;
@@ -491,7 +603,10 @@ void Window::initVulkan()
     auto qg = m_vkbDev.get_queue(vkb::QueueType::graphics);
     auto qp = m_vkbDev.get_queue(vkb::QueueType::present);
     auto qi = m_vkbDev.get_queue_index(vkb::QueueType::graphics);
-    if (!qg || !qp || !qi) throw std::runtime_error("failed to get graphics/present queue");
+    auto qpi = m_vkbDev.get_queue_index(vkb::QueueType::present);
+    if (!qg || !qp || !qi || !qpi) throw std::runtime_error("failed to get graphics/present queue");
+    if (qpi.value() != qi.value())
+        throw std::runtime_error("Graphics and present queue families differ; not supported yet.");
     m_queue = qg.value();
     m_queueFamily = qi.value();
 
@@ -562,13 +677,14 @@ void Window::initImgui()
 
     // descriptor pool for the imgui vulkan backend
     VkDescriptorPoolSize poolSizes[] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1},
+        { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 8 },   // IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE
+        { VK_DESCRIPTOR_TYPE_SAMPLER, 2 },         // IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE
     };
     VkDescriptorPoolCreateInfo poolci{};
     poolci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     poolci.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    poolci.maxSets = 1;
-    poolci.poolSizeCount = 1;
+    poolci.maxSets = 10;
+    poolci.poolSizeCount = 2;
     poolci.pPoolSizes = poolSizes;
     checkVk(vkCreateDescriptorPool(m_device, &poolci, nullptr, &m_imguiDescPool), "vkCreateDescriptorPool(imgui)");
 
@@ -621,8 +737,8 @@ Window::~Window()
 
     destroySwapchainAndFramebuffer();
 
-    // the renderer owns its own buffers/pipelines; it tears them down in its dtor
-    // (channel->renderer is owned by infoExchange, destroyed after this Window)
+    if (channel && channel->renderer)
+        channel->renderer->destroyVulkanResources();
 
     if (m_cmd) vkFreeCommandBuffers(m_device, m_cmdPool, 1, &m_cmd);
     if (m_cmdPool){ vkDestroyCommandPool(m_device, m_cmdPool, nullptr); m_cmdPool = VK_NULL_HANDLE; }
@@ -633,7 +749,7 @@ Window::~Window()
 
     if (m_allocator){ vmaDestroyAllocator(m_allocator); m_allocator = VK_NULL_HANDLE; }
 
-    // vkb teardown (explicit, in dependency order)
+    // vkb teardown (in dependency order)
     vkb::destroy_device(m_vkbDev); m_device = VK_NULL_HANDLE;
     if (m_surface){ vkDestroySurfaceKHR(m_instance, m_surface, nullptr); m_surface = VK_NULL_HANDLE; }
     vkb::destroy_instance(m_vkbInst); m_instance = VK_NULL_HANDLE;
@@ -670,8 +786,6 @@ void Window::run()
             // tell imgui about the new image count
             ImGui_ImplVulkan_SetMinImageCount(2);
             // PipelineInfoMain.RenderPass unchanged (recreated renderpass is compatible);
-            // recreate the main pipeline against the new renderpass just to be safe.
-            ImGui_ImplVulkan_CreateMainPipeline(nullptr);
         }
 
         // system events
@@ -775,7 +889,6 @@ void Window::run()
         // ----- submit the graphics pass -----
         VkSemaphore renderDone = m_renderDones[imageIndex];
         {
-            VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
             VkSubmitInfo si{};
             si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
             // we already waited idle for compute, so no semaphore wait needed here

@@ -13,7 +13,7 @@
 // V 1.1 "The Graphics update" Roadmap:
 // [x] - Adding curve segmentation
 // [x] - Replace Geometry shaders with Compute shaders
-// [] - Switch graphics backend to Vulkan
+// [x] - Switch graphics backend to Vulkan
 // [] - Mac support
 // [] - Add compute shaders for calculating which boxes need not be drawn at all
 // [] - Adding compute shaders for RMF calculations
@@ -25,6 +25,9 @@
 // [] - Adjust CMake to try to search for modules instead of just fetching by default
 // [] - add CMake install
 // [] - Automatic scale selection when moving and focusing
+// [] - Add build.sh that checks for dependencies (based on os and compositor) and installs missing ones and builds the project and installs it
+// [] - Add physical device selection
+// [] - Format the code with a code formatter pls
 //
 // V 1.2 "The GFA1 update" Roadmap:
 // [] - Adding Fuzzy search

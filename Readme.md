@@ -6,7 +6,10 @@
 
 DAGReader is a desktop bioinformatics tool that reads [Graphical Fragment Assembly (GFA)](https://github.com/GFA-spec/GFA-spec) files and renders the underlying assembly graphs in three dimensions. It is inspired by [Bandage](https://rrwick.github.io/Bandage/) but built from the ground up as a native 3D viewer with real-time layout, selection, and exploration.
 
-![License](https://img.shields.io/badge/license-zlib-blue)![C++](https://img.shields.io/badge/C%2B%2B-20-blue)![CMake](https://img.shields.io/badge/build-CMake-green)
+![License](https://img.shields.io/badge/license-zlib-blue)
+![C++](https://img.shields.io/badge/C%2B%2B-20-blue)
+[![CMake](https://img.shields.io/badge/build-CMake-green)]()
+[![AI](https://img.shields.io/badge/AI-R/W-green)](https://0rwx.com/)
 
 ## Why DAGReader?
 
@@ -19,30 +22,31 @@ The code has been optimized for efficiency and works well for large graphs.
 
 ## Features
 
-*   **Native 3D rendering** — Vulkan pipeline with compute-shader mesh generation; edges are drawn as curved 3D tubes, not flat lines.
-    
-*   **GRIP layout engine** — Multi-scale force-directed placement (Kamada–Kawai + Fruchterman–Reingold) accelerated with OpenMP.
-    
-*   **GFA v1.0 support** — Parses segments, links, containments, and paths. Optional _minimal memory mode_ skips large optional fields to help fit huge graphs in RAM.
-    
-*   **Interactive GUI (Dear ImGui)** — Fully controllable side panel with:
-    
-    *   Live layout parameter tuning (rounds, temperature, scaling)
-        
-    *   Appearance controls (colors, widths, randomization)
-        
-    *   Subgraph visibility & selection tables
-        
-    *   Search by name (strict + fuzzy) across segments, links, paths, and containments
-        
-    *   Dynamic coloring of segments by their properties (depth/length)
-        
-*   **Selection & inspection** — Click to select segments/links; view metadata, sequence data, and CIGAR strings in floating HUDs.
-    
-*   **Camera controls** — Free-fly, pan, rotate, zoom, and _orbit_ around selections.
-    
-*   **Linux & Windows compatible** — macOS planned down the line.
-    
+### Graph layout: 
+- Done via [GRIP](https://jgaa.info/index.php/jgaa/article/view/paper52) in 3D
+- CPU side
+- Multithreaded by disjoint subsets of the graphs using OpenMP
+
+### Graphics:
+- Segments and links drawn as 3D Bézier curves
+- Segments and links drawn using OpenGL shaders with a tesselation pipeline (efficient!)
+- Realtime movement through the 3D space
+
+### Filetypes:
+- GFA 1.0
+- CSV sideloading of data for preloaded GFA files is possible
+- FASTA export of selections is possible
+
+### Functionalities:
+- Selecting segments and viewing their properties (including imported CSV data, if any)
+- Coloring segments and exporting colors as CSV
+- Search Segments/Links/Paths/Containments by name
+- Dynamic coloring of segments depending on their Length or Depth
+- Light mode and Dark mode
+- Subgraphs (disjoint subsets) browseable and selectable
+- Toggleable MSAA and selectable max FPS
+
+**Linux & Windows compatible**; macOS planned down the line.
 
 ## Quick Start
 
@@ -195,4 +199,7 @@ The embedded UI font is Roboto Medium, distributed alongside Dear ImGui. Optiona
 
 The codebase has been written in a way that tries to minimize the amount of code while trying to keep things readable and manageable for the developer, this is done to invite contribution and should be respected in any pull requests.
 
-If you have ideas, issues, or want to collaborate, feel free to open a ticket or a pull request.
+AI was used for speeding up development of this project, usage was in R mode for all files with the exception of documentation files (like this one) and boilerplate heavy files (vulkan related) where AI might have been used in W mode, but most likely was (or will be) refactored later on to make it more readable.
+See more on what these modes mean here: https://0rwx.com/
+
+If you have ideas, issues, or want to collaborate, feel free to open an issue or a pull request.

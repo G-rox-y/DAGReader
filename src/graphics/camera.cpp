@@ -37,9 +37,9 @@ void Camera::move(bool up, bool left, bool down, bool right, bool in, bool out, 
 
     float increment = (fast) ? m_pan_sens * 10.f : m_pan_sens;
 
-    if (up) m_position += glm::vec3(0.f, -increment, 0.f) * m_rot;
+    if (up) m_position += glm::vec3(0.f, increment, 0.f) * m_rot;
     if (left) m_position += glm::vec3(increment, 0.f, 0.f) * m_rot;
-    if (down) m_position += glm::vec3(0.f, increment, 0.f) * m_rot;
+    if (down) m_position += glm::vec3(0.f, -increment, 0.f) * m_rot;
     if (right) m_position += glm::vec3(-increment, 0.f, 0.f) * m_rot;
     if (in) m_position += glm::vec3(0.f, 0.f, increment) * m_rot;
     if (out) m_position += glm::vec3(0.f, 0.f, -increment) * m_rot;
@@ -79,8 +79,8 @@ void Camera::rotate(bool up, bool left, bool down, bool right, bool cw, bool ccw
 
     float increment = (fast) ? m_rotate_sens * 2.f : m_rotate_sens;
 
-    if (up) m_rot = glm::angleAxis(-increment, glm::vec3(1.f, 0.f, 0.f)) * m_rot;
-    if (down) m_rot = glm::angleAxis(increment, glm::vec3(1.f, 0.f, 0.f)) * m_rot;
+    if (up) m_rot = glm::angleAxis(increment, glm::vec3(1.f, 0.f, 0.f)) * m_rot;
+    if (down) m_rot = glm::angleAxis(-increment, glm::vec3(1.f, 0.f, 0.f)) * m_rot;
     if (left) m_rot = glm::angleAxis(-increment, glm::vec3(0.f, 1.f, 0.f)) * m_rot;
     if (right) m_rot = glm::angleAxis(increment, glm::vec3(0.f, 1.f, 0.f)) * m_rot;
     if (cw) m_rot = glm::angleAxis(increment, glm::vec3(0.f, 0.f, 1.f)) * m_rot;
