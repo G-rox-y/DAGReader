@@ -23,12 +23,14 @@ layout(std430, binding = 5) buffer DrawCounts { uint vertCount; uint idxCount; u
 
 // per-frame uniforms (std140, matches FrameUBO on the C++ side)
 layout(std140, binding = 6) uniform FrameUBO {
-    mat4  MVP;        // offset 0
-    vec4  CamPos;     // offset 64  (.xyz used)
-    vec4  MouseNear;  // offset 80  (.xyz used)
-    vec4  MouseFar;   // offset 96  (.xyz used)
-    float PxPerRad;   // offset 112
-    float Selection;  // offset 116 (0.0 or 1.0)
+    mat4  MVP;
+    vec4  CamPos;
+    vec4  MouseNear;
+    vec4  MouseFar;
+    float PxPerRad;
+    float Selection;
+    uint vertCapacity;
+    uint idxCapacity;
 };
 
 // constants
@@ -158,6 +160,9 @@ void main() {
 
     uint vOff = atomicAdd(vertCount, myVerts);
     uint iOff = atomicAdd(idxCount, myIdx);
+
+    if (vOff+myVerts > vertCapacity || iOff+myIdx > idxCapacity)
+        return;
 
     uint lv = 0; // local vertex offset inside this curve
     uint li = 0; // local index offset inside this curve

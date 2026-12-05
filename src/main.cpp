@@ -4,7 +4,7 @@
 
 #include "cmakevars.hpp"
 
-#include "graphics/window.hpp"
+#include "graphics/main_window/window.hpp"
 #include "controller.hpp"
 #include "infoExchange.hpp"
 

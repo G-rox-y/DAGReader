@@ -90,6 +90,8 @@ target_include_directories(${PROJECT_NAME} PUBLIC
     "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/filetypes"
     "${CMAKE_SOURCE_DIR}/src/graphics"
+    "${CMAKE_SOURCE_DIR}/src/graphics/renderer"
+    "${CMAKE_SOURCE_DIR}/src/graphics/main_window"
     "${CMAKE_SOURCE_DIR}/src/layout"
 )
 

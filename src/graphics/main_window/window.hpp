@@ -5,21 +5,12 @@
 
 #include "pch.hpp"
 
-#include <vulkan/vulkan.h>
-#include <VkBootstrap.h>
-#include <vk_mem_alloc.h>
+#include "vulkan_includes.hpp"
 
-#include "imgui_windows/imguiWindow.hpp"
-#include "imgui_windows/menuBar.hpp"
-#include "imgui_windows/sidePanel.hpp"
-#include "imgui_windows/about.hpp"
-#include "imgui_windows/controls.hpp"
-#include "imgui_windows/info.hpp"
-#include "imgui_windows/selection.hpp"
-#include "imgui_windows/license.hpp"
+#include "imgui_windows/all_windows.hpp"
 
 #include "camera.hpp"
-#include "renderer.hpp"
+#include "renderer/renderer.hpp"
 #include "infoExchange.hpp"
 
 // the class that controls the graphical window of the program
@@ -78,22 +69,23 @@ private:
     // the renderer's view of the Vulkan state (borrowed, not owned)
     VulkanContext m_rendererCtx{};
 
-    void manageInputs();
+    // GLFW functions
+    void initGLFW();
     void setGLFWCallbacks();
-    void drawImguiStuff();      // build ImGui draw data (CPU side)
+    void manageGLFWInputs();
+
+    // ImGui functions
+    void initImgui();
+    void drawImguiStuff(); // build ImGui draw data (CPU side)
     void recordImgui(VkCommandBuffer cmd); // record ImGui into the render pass
 
-    void initGLFW();
-    void initImgui();
+    // Vulkan functions
     void initVulkan();
-
-    // (re)create the swapchain + renderpass + framebuffers + depth + sync
-    void createSwapchainAndFramebuffer();
+    void createSwapchainAndFramebuffer(); // (re)create the swapchain + renderpass + framebuffers + depth + sync
     void destroySwapchainAndFramebuffer();
     void recreateSwapchain();
+    VkSampleCountFlagBits pickSampleCount() const; // pick the max supported sample count up to 4x
 
-    // pick the max supported sample count up to 4x
-    VkSampleCountFlagBits pickSampleCount() const;
     // the descriptor pool used by the ImGui Vulkan backend
     VkDescriptorPool m_imguiDescPool = VK_NULL_HANDLE;
 
