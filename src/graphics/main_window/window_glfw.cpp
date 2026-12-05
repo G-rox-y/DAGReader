@@ -17,7 +17,7 @@ void Window::initGLFW()
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_TRUE);
 #ifdef BACKEND_WAYLAND
-    glfwWindowHintString(GLFW_WAYLAND_APP_ID, "DAGReader");
+    // glfwWindowHintString(GLFW_WAYLAND_APP_ID, "DAGReader"); bump to GLFW 3.4+ for this (expect nfd debugging)
 #elif defined(BACKEND_X11)
     glfwWindowHintString(GLFW_X11_CLASS_NAME, "DAGReader");
     glfwWindowHintString(GLFW_X11_INSTANCE_NAME, "DAGReader");

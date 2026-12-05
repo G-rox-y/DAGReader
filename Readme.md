@@ -46,13 +46,36 @@ The code has been optimized for efficiency and works well for large graphs.
 - Subgraphs (disjoint subsets) browseable and selectable
 - Toggleable MSAA and selectable max FPS
 
-**Linux & Windows compatible**; macOS planned down the line.
+**Linux & Windows & MacOS compatible**; Open an issue if your OS isnt supported.
 
-## Quick Start
+## Automatic install
+
+You can use the `build.sh` toplevel script to automatically build your project and install required dependencies, then run with `./build/DAGReader`, or autorun as shown in examples.
+
+### Usage examples:
+
+```sh
+# Running first time (installs dependencies)
+./build.sh --deps
+
+# Normal rebuild, then run the program (fast, no package install)
+./build.sh --run
+
+# Clean rebuild (good if you havent updated in a while)
+./build.sh --clean
+
+# Force X11 on a Wayland box
+./build.sh --backend X11
+
+# Debug build, clean, then run
+./build.sh --type Debug --clean --run
+```
+
+## Manual Install
 
 ### Dependencies
 
-You only need **CMake**, **git**, a **C++20 compiler**, a **GLSL validator** and the **Vulkan loader + headers** (`libvulkan-dev`). All other dependencies (GLFW, vk-bootstrap, VulkanMemoryAllocator, GLM, Dear ImGui, nativefiledialog-extended, spdlog, inipp) are fetched automatically via CMake `FetchContent`.
+You need **CMake**, **git**, a **C++20 compiler**, a **GLSL validator** and the **Vulkan loader + headers** (`libvulkan-dev`). All other dependencies (GLFW, vk-bootstrap, VulkanMemoryAllocator, GLM, Dear ImGui, nativefiledialog-extended, spdlog, inipp) are fetched automatically via CMake `FetchContent`.
 
 | Platform | Install command |
 | --- | --- |
