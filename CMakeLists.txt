@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 # project init
-project(DAGReader VERSION 1.0.5)
+project(DAGReader VERSION 1.0.6)
 
 # default build type is debug
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -15,7 +15,10 @@ set(BUILD_TESTING OFF)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 set(CMAKE_CXX_STANDARD_REQUIRED TRUE)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -finput-charset=UTF-8")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall")
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -finput-charset=UTF-8")
+endif()
 if (CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "DebugRelease")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3")
 else()
@@ -25,8 +28,11 @@ endif()
 # -------------------- DEPENDENCIES
 set(root_build_type "${CMAKE_BUILD_TYPE}")
 set(root_cxx_flags "${CMAKE_CXX_FLAGS}")
+set(root_c_flags "${CMAKE_C_FLAGS}")
 set(CMAKE_BUILD_TYPE "Release" CACHE STRING "" FORCE)
 string(APPEND CMAKE_CXX_FLAGS " -w")
+string(APPEND CMAKE_C_FLAGS " -w")
+message(STATUS "Fetching dependencies")
 
 include(FetchContent)
 
@@ -51,20 +57,41 @@ if(NOT root_build_type STREQUAL "Debug")
     set(BUILD_UTILS OFF CACHE BOOL "" FORCE)
 endif()
 
-fetch_dep(glfw https://github.com/glfw/glfw 3.3.8)
+fetch_dep(glfw https://github.com/glfw/glfw 3.3.10)
 fetch_dep(vma https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator v3.5.0)
 fetch_dep(vk-bootstrap https://github.com/charles-lunarg/vk-bootstrap v1.4.369)
 fetch_dep(glm https://github.com/g-truc/glm 1.0.3)
-fetch_dep(imgui https://github.com/ocornut/imgui v1.92.8)
+fetch_dep(imgui https://github.com/ocornut/imgui v1.93.1)
 fetch_dep(nfd https://github.com/btzy/nativefiledialog-extended v1.3.0)
-fetch_dep(spdlog https://github.com/gabime/spdlog v1.15.2)
+fetch_dep(spdlog https://github.com/gabime/spdlog v1.17.0)
 fetch_dep(inipp https://github.com/mcmtroffaes/inipp 3f224f1eed7a67d5d7e5fc8cab72de02a056b966)
-fetch_dep(rapidcsv https://github.com/d99kris/rapidcsv v8.83)
+fetch_dep(rapidcsv https://github.com/d99kris/rapidcsv v9.09)
 
 FetchContent_MakeAvailable(glfw vma vk-bootstrap glm imgui nfd spdlog inipp rapidcsv)
 
+set(_dep_targets
+    glfw
+    VulkanMemoryAllocator
+    vk-bootstrap
+    glm
+    nfd
+    spdlog
+    inipp
+)
+foreach(_tgt IN LISTS _dep_targets)
+    if(TARGET ${_tgt})
+        get_target_property(_tgt_type ${_tgt} TYPE)
+        if(_tgt_type STREQUAL "INTERFACE_LIBRARY")
+            target_compile_options(${_tgt} INTERFACE -w)
+        else()
+            target_compile_options(${_tgt} PRIVATE -w)
+        endif()
+    endif()
+endforeach()
+
 set(CMAKE_BUILD_TYPE "${root_build_type}" CACHE STRING "" FORCE)
 set(CMAKE_CXX_FLAGS "${root_cxx_flags}")
+set(CMAKE_C_FLAGS "${root_c_flags}")
 
 find_package(OpenMP)
 if(NOT OpenMP_CXX_FOUND)
@@ -147,16 +174,19 @@ endforeach()
 file(WRITE "${PROJECT_BINARY_DIR}/src/licenseText.cpp" "const char* licenseText = \"${licenseText}\";\n\n")
 
 # add imguis code since they dont have their own (useable) cmake
-target_sources(${PROJECT_NAME} PRIVATE
-    "${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp" # primarily for std::string
+set(IMGUI_SOURCES
+    "${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp"
     "${imgui_SOURCE_DIR}/imgui.cpp"
     "${imgui_SOURCE_DIR}/imgui_draw.cpp"
     "${imgui_SOURCE_DIR}/imgui_tables.cpp"
     "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
     "${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp"
     "${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp"
-    "${PROJECT_BINARY_DIR}/src/licenseText.cpp" # this is where the license gets added to
+    "${PROJECT_BINARY_DIR}/src/licenseText.cpp"
 )
+# This appends -w to the compile command for ONLY these files, AFTER all other options
+set_source_files_properties(${IMGUI_SOURCES} PROPERTIES COMPILE_OPTIONS -w)
+target_sources(${PROJECT_NAME} PRIVATE ${IMGUI_SOURCES})
 
 # include dependencies
 target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
@@ -199,9 +229,19 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "DebugRelease
     target_sources(${PROJECT_NAME} PRIVATE "${imgui_SOURCE_DIR}/imgui_demo.cpp")
 endif()
 
+# if x11 / wayland forward the info to the program
+if(DAGREADER_BACKEND STREQUAL "Wayland")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE BACKEND_WAYLAND)
+elseif(DAGREADER_BACKEND STREQUAL "X11")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE BACKEND_X11)
+endif()
+
 # --- Add the font to the binary ---
 
 add_executable(bin2c ${imgui_SOURCE_DIR}/misc/fonts/binary_to_compressed_c.cpp)
+if(TARGET bin2c)
+    target_compile_options(bin2c PRIVATE -w)
+endif()
 
 set(FONT_TTF ${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf)
 set(FONT_HDR ${PROJECT_BINARY_DIR}/src/Roboto_Medium.hpp)

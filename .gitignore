@@ -47,6 +47,7 @@ _deps
 #other
 build/
 buildRelease/
+build-clang/
 oldBuild/
 .vscode
 .cache

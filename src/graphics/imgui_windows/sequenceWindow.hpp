@@ -5,7 +5,7 @@
 
 class sequenceWindow : public imguiWindow{
 private:
-    infoExchange* channel;
+    [[maybe_unused]] infoExchange* channel;
 
     std::filesystem::path seq_file; // sequence file
     std::streampos seq_loc_gfa; // stream position inside the gfa where the sequence can be found

@@ -5,7 +5,7 @@
 
 class controls : public imguiWindow{
 private:
-    infoExchange* channel; // we need shared data (paths)
+    [[maybe_unused]] infoExchange* channel;
     bool m_collapsed = false;
     float m_width = 0.f;
 public:

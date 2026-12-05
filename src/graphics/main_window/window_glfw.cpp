@@ -16,9 +16,12 @@ void Window::initGLFW()
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_TRUE);
+#ifdef BACKEND_WAYLAND
+    glfwWindowHintString(GLFW_WAYLAND_APP_ID, "DAGReader");
+#elif defined(BACKEND_X11)
     glfwWindowHintString(GLFW_X11_CLASS_NAME, "DAGReader");
     glfwWindowHintString(GLFW_X11_INSTANCE_NAME, "DAGReader");
-
+#endif
     // create the window
     m_window = glfwCreateWindow(m_w_width, m_w_height, "DAGReader", NULL, NULL);
     if (!m_window) [[unlikely]] {

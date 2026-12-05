@@ -201,7 +201,7 @@ Graph simplify_graph(Graph& G, Graph& S, float prune_tolerance, float bezier_tol
             const auto& sp = S.vertices.at(pts.at(s)).pos;
 
             // find the most distanced point from the |se| line
-            int maxP; double maxDist = 0.0; 
+            int maxP = s+1; double maxDist = 0.0; 
             for(int i = s+1; i < e; i++){
                 const auto pp = S.vertices.at(pts.at(i)).pos;
                 const auto dp = glm::length(glm::cross(ep-sp, pp-sp)) / glm::length(ep-sp);

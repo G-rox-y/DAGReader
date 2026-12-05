@@ -355,7 +355,7 @@ void Window::initVulkan()
     vkb::PhysicalDeviceSelector sel(m_vkbInst);
     auto pr = sel
         .set_surface(m_surface)
-        .set_minimum_version(1, 2)
+        .set_minimum_version(1, 4)
         .add_required_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME)
         .select();
     if (!pr) {

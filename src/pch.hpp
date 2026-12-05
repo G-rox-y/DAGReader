@@ -6,7 +6,10 @@
 #include <glm/gtx/quaternion.hpp>
 #include <inipp/inipp.h>
 
+#ifdef HAS_OPENMP
 #include <omp.h>
+#endif
+
 #include <mutex>
 #include <thread>
 #include <atomic>

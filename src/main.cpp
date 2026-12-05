@@ -10,11 +10,11 @@
 
 // Roadmaps (subject to change):
 //
-// V 1.1 "The Graphics update" Roadmap:
+// V 1.0 "The Graphics update" Roadmap:
 // [x] - Adding curve segmentation
 // [x] - Replace Geometry shaders with Compute shaders
 // [x] - Switch graphics backend to Vulkan
-// [] - Mac support
+// [?] - Mac support (More testing needed)
 // [] - Add compute shaders for calculating which boxes need not be drawn at all
 // [] - Adding compute shaders for RMF calculations
 // [] - Add Maxent as default layout
@@ -22,14 +22,14 @@
 // [] - Replace realtime gpu side hover highlighting with cpu side highlighting
 // [] - Rethink the selection mechanism to be always active
 // [] - Draw faraway segments as lines
-// [] - Adjust CMake to try to search for modules instead of just fetching by default
+// [-] - Adjust CMake to try to search for modules instead of just fetching by default
 // [] - add CMake install
 // [] - Automatic scale selection when moving and focusing
 // [] - Add build.sh that checks for dependencies (based on os and compositor) and installs missing ones and builds the project and installs it
 // [] - Add physical device selection
 // [] - Format the code with a code formatter pls
 //
-// V 1.2 "The GFA1 update" Roadmap:
+// V 1.1 "The GFA1 update" Roadmap:
 // [] - Adding Fuzzy search
 // [] - Containment visualization
 // [] - Path visualization
@@ -80,27 +80,24 @@ int main()
     // initialize the communication channel for threads
     infoExchange channel;
 
-    // initialize the controller, this class mostly handles files
-    Controller controller(&channel);
+    // run the controller in a thread
+    std::thread t_controller([&channel](){
+        spdlog::debug("Controller thread starting");
+        Controller controller(&channel);
+        controller.run();
+        spdlog::debug("Controller thread exiting");
+    });
 
     // TODO: Add some .ini file to read starting dimensions from, and save them to
     int window_w = 1080, window_h = 920;
 
-    // TODO: if the main function keeps not doing anything later on in the project, the window can run here rather than in its own thread
-    std::thread t_window([window_w, window_h, &channel](){
-        spdlog::debug("Window thread starting");
-        Window window(&channel, window_w, window_h);
-        window.run();
-        spdlog::debug("Window thread exiting");
-    }); // run the window in a thread
-
-    // run the controller
-    spdlog::debug("Controller starting");
-    controller.run();
+    spdlog::debug("Window starting");
+    Window window(&channel, window_w, window_h);
+    window.run();
 
     // TODO: add sigint and sigterm handling
 
-    t_window.join(); // wait for the window to close before ending the program
+    t_controller.join(); // wait for the controller to exit before ending the program
     spdlog::debug("Program exiting...");
     spdlog::shutdown();
 }
