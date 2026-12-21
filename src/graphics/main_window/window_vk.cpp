@@ -354,6 +354,7 @@ void Window::initVulkan()
     // --- physical device + logical device ---
     VkPhysicalDeviceFeatures feat{};
     feat.fillModeNonSolid = true;
+    feat.wideLines = true;
 
     vkb::PhysicalDeviceSelector sel(m_vkbInst);
     auto pr = sel

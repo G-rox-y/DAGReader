@@ -40,8 +40,9 @@ void info::draw()
     maxWidth = std::max(maxWidth, ImGui::CalcTextSize(fps.c_str()).x);
     maxWidth = std::max(maxWidth, ImGui::CalcTextSize(speed.c_str()).x);
     maxWidth = std::max(maxWidth, ImGui::CalcTextSize(posn.c_str()).x);
+#ifdef DEBUG_LOGGING
     maxWidth = std::max(maxWidth, ImGui::CalcTextSize(meshSize.c_str()).x);
-
+#endif
     float winW = maxWidth + ImGui::GetStyle().WindowPadding.x * 2.f;
 
     // place and size the window 
@@ -76,11 +77,13 @@ void info::draw()
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - w));
         ImGui::Text("%s", fps.c_str());
 
+#ifdef DEBUG_LOGGING
         if (meshElNum){
             w = ImGui::CalcTextSize(meshSize.c_str()).x;
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - w));
             ImGui::Text("%s", meshSize.c_str());
         }
+#endif
 
         w = ImGui::CalcTextSize(speed.c_str()).x;
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - w));

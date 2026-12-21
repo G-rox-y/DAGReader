@@ -15,7 +15,7 @@
 // [x] - Replace Geometry shaders with Compute shaders
 // [x] - Switch graphics backend to Vulkan
 // [?] - Mac support (More testing needed)
-// [] - Add compute shaders for calculating which boxes need not be drawn at all
+// [x] - Add compute shaders for calculating which boxes need not be drawn at all
 // [] - Adding compute shaders for RMF calculations
 // [] - Add Maxent as default layout
 // [] - 2D control scheme
