@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 # project init
-project(DAGReader VERSION 1.0.6)
+project(DAGReader VERSION 1.0.7)
 
 # default build type is debug
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -132,7 +132,8 @@ configure_file("${CMAKE_SOURCE_DIR}/src/cmakevars.hpp.in" "${PROJECT_BINARY_DIR}
 # compile shaders, then embed them as arrays
 set(SHADER_SOURCES
     ${CMAKE_SOURCE_DIR}/src/graphics/shaders/bezier.comp
-    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex.vert
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex_mesh.vert
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex_line.vert
     ${CMAKE_SOURCE_DIR}/src/graphics/shaders/fragment.frag
 )
 

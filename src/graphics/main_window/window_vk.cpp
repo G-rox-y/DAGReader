@@ -352,10 +352,14 @@ void Window::initVulkan()
         throw std::runtime_error("Failed to create window surface");
 
     // --- physical device + logical device ---
+    VkPhysicalDeviceFeatures feat{};
+    feat.fillModeNonSolid = true;
+
     vkb::PhysicalDeviceSelector sel(m_vkbInst);
     auto pr = sel
         .set_surface(m_surface)
         .set_minimum_version(1, 4)
+        .set_required_features(feat)
         .add_required_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME)
         .select();
     if (!pr) {

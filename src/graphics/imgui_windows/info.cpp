@@ -30,7 +30,7 @@ void info::draw()
     std::string posn = fmt::format("X: {}; Y: {}; Z: {}", nums.x, nums.y, nums.z);
 
     auto meshElNum = channel->renderer->getMeshElNum();
-    std::string meshSize = "Triangles: " + std::to_string(meshElNum);
+    std::string meshSize = "Drawn elements: " + std::to_string(meshElNum);
 
     float maxWidth = ImGui::CalcTextSize(version.c_str()).x;
     if (!selText.empty())

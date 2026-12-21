@@ -21,13 +21,14 @@
 // [] - 2D control scheme
 // [] - Replace realtime gpu side hover highlighting with cpu side highlighting
 // [] - Rethink the selection mechanism to be always active
-// [] - Draw faraway segments as lines
+// [x] - Draw faraway segments as lines
 // [-] - Adjust CMake to try to search for modules instead of just fetching by default
 // [] - add CMake install
 // [] - Automatic scale selection when moving and focusing
 // [x] - Add build.sh that checks for dependencies (based on os and compositor) and installs missing ones and builds the project and installs it
 // [] - Add physical device selection
 // [] - Format the code with a code formatter pls
+// [] - Fix transparency flickering problem
 //
 // V 1.1 "The GFA1 update" Roadmap:
 // [] - Adding Fuzzy search

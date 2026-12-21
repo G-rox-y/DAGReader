@@ -12,6 +12,7 @@ struct BezierBox{
     glm::dvec2 dims;
     glm::u8vec4 color;
     size_t originalID;
+    bool wireframe = false;
 };
 
 // Vulkan handles that the Window owns and shares with the Renderer.
@@ -39,7 +40,7 @@ public:
 private:
     struct appearance {
         glm::u8vec4 color;
-        uint32_t : 32; // padding so that we can pass the data directly and have it comply with glsl std430
+        uint32_t type; // 0 = normal rendering, 1 = wireframe mode
         glm::vec2 halfExt; // dimensions of the box cross-section
     };
 
@@ -51,8 +52,10 @@ private:
         glm::vec4 MouseFar; // 96
         float PxPerRad; // 112
         float Selection; // 116 (0.0 or 1.0)
-        uint32_t vertCapacity; // 120
-        uint32_t idxCapacity; // 124
+        uint32_t meshVertCapacity; // 120
+        uint32_t meshIdxCapacity; // 124
+        uint32_t lineVertCapacity; // 128
+        uint32_t lineIdxCapacity; // 132
     };
 
     // --- data
@@ -89,10 +92,11 @@ private:
 
     // output buffers for bezier shader
     struct VertexOut { glm::vec4 pos; glm::vec4 color; };
-    VkBuffer m_meshBuffer = VK_NULL_HANDLE, m_meshIndexBuffer = VK_NULL_HANDLE, m_drawCountsBuffer = VK_NULL_HANDLE;
-    VmaAllocation m_meshAlloc{}, m_meshIndexAlloc{}, m_drawCountsAlloc{};
-    size_t m_vertCapacity = 0, m_indCapacity = 0;
-    size_t m_lastIndNum = 0, m_lastVertNum = 0;
+    VkBuffer m_meshBuffer = VK_NULL_HANDLE, m_meshIndexBuffer = VK_NULL_HANDLE, m_lineBuffer = VK_NULL_HANDLE,
+        m_lineIndexBuffer = VK_NULL_HANDLE, m_drawCountsBuffer = VK_NULL_HANDLE;
+    VmaAllocation m_meshAlloc{}, m_meshIndexAlloc{}, m_lineAlloc{}, m_lineIndexAlloc{}, m_drawCountsAlloc{};
+    size_t m_meshVertCapacity = 0, m_meshIndCapacity = 0, m_lineVertCapacity = 0, m_lineIndCapacity = 0;
+    size_t m_lastMeshVertNum = 0, m_lastMeshIndNum = 0, m_lastLineVertNum = 0, m_lastLineIndNum = 0;
 
     // per-frame UBO (host-visible, persistently mapped)
     VkBuffer m_uboBuffer = VK_NULL_HANDLE;
@@ -106,7 +110,8 @@ private:
     VkDescriptorSet m_descriptorSet = VK_NULL_HANDLE;
     VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
     VkPipeline m_computePipeline = VK_NULL_HANDLE;
-    VkPipeline m_graphicsPipeline = VK_NULL_HANDLE;
+    VkPipeline m_graphicsPipeline_normal = VK_NULL_HANDLE;
+    VkPipeline m_graphicsPipeline_lines = VK_NULL_HANDLE;
 
     // staging buffer for readback of selection + draw counts
     VkBuffer m_readbackBuffer = VK_NULL_HANDLE;
@@ -143,6 +148,8 @@ public:
     void initVulkan(const VulkanContext& ctx); // connect to the Vulkan context owned by the Window (call once, before draw)
 private: // helpers
     void createVulkanResources();
+    // mode 0 = normal rasterization, mode 1 = line rasterization
+    void createGraphicsPipeline(int mode, VkShaderModule& vertMod, VkShaderModule& fragMod);
     void rebuildPipelines();
     void updateBuffers(); // this function is going to fill the vertex buffer object with data
 public:
@@ -163,7 +170,7 @@ public:
     // uploads the cached uniforms into the mapped UBO
     void uploadUBO();
     // get mesh element number (as debug info)
-    size_t getMeshElNum() { return m_lastIndNum / 3; }
+    size_t getMeshElNum() { return m_lastMeshIndNum / 3 + m_lastLineIndNum / 2; }
 
 
     // --- edit (group) functions

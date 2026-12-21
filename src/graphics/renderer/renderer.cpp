@@ -7,7 +7,7 @@ void Renderer::boxInsert(const BezierBox& b){
     m_controlPoints.emplace_back(std::array<glm::vec4, 4>{
         glm::vec4(b.start, 1.f), glm::vec4(b.CP1, 1.f), glm::vec4(b.CP2, 1.f), glm::vec4(b.end, 1.f)
     });
-    m_appearances.emplace_back(appearance{b.color, b.dims});
+    m_appearances.emplace_back(appearance{b.color, static_cast<uint32_t>(b.wireframe), b.dims});
 }
 
 void Renderer::addBoxes(const std::vector<BezierBox>& boxes, const std::vector<bool>& selection){
