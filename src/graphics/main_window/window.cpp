@@ -57,6 +57,8 @@ void Window::run()
     FrameLimiter limiter(channel->max_fps.load());
     while(!glfwWindowShouldClose(m_window))
     {
+        channel->addControllerTask(tasks::REFRESH_GRAPH);
+
         limiter.changeFPS(channel->max_fps.load());
         glfwPollEvents();
 
@@ -86,7 +88,6 @@ void Window::run()
 
         // pass uniforms to the renderer (replaces GLProgram::setUniform*)
         channel->renderer->setMVP(channel->cam->getMat());
-        channel->renderer->setSelection(channel->selection_mode.load());
         channel->renderer->setCamPos(channel->cam->getPos());
         channel->renderer->setPxPerRad((float)m_fb_height / channel->cam->getFOV());
 

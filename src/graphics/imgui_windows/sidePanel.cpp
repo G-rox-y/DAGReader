@@ -206,8 +206,7 @@ void sidePanel::drawAppearance(float availX, float w)
         );
     };
 
-    if (channel->selection_mode.load())
-        colorpicker("Selection", m_selectionColors, channel->selected_color_packed);
+    colorpicker("Selection", m_selectionColors, channel->selected_color_packed);
 
     if (m_segColorScheme == 0)
         colorpicker("Segment", m_segColors, channel->segment_color_packed);

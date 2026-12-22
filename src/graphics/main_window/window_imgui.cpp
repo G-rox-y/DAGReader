@@ -76,13 +76,6 @@ void Window::drawImguiStuff()
     ImGui::NewFrame();
     ImGuiIO& io = ImGui::GetIO();
 
-    // selection mode circle indicator
-    if (channel->selection_mode.load() && !io.WantCaptureMouse)
-        ImGui::GetForegroundDrawList()->AddCircleFilled(ImVec2(
-                ImGui::GetMainViewport()->WorkPos.x + ImGui::GetMainViewport()->WorkSize.x * 0.5f,
-                ImGui::GetMainViewport()->WorkPos.y + 20.0f), 10, IM_COL32(255, 100, 100, 200
-        ));
-
     // Theme colors
     struct ThemeColor { ImGuiCol_ idx; ImVec4 dark; ImVec4 light; };
     static constexpr ThemeColor themeColors[] = {

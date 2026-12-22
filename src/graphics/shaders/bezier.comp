@@ -11,8 +11,8 @@ layout(std430, binding = 1) readonly buffer Appearances { Appearance aps[]; };
 
 // selection output (same as before)
 layout(std430, binding = 2) buffer OutputBuffer {
-    int IDs[16];
-    float Dists[16];
+    int IDs[1024];
+    float Dists[1024];
 };
 
 // generated mesh output
@@ -30,7 +30,6 @@ layout(std140, binding = 8) uniform FrameUBO {
     vec4  MouseNear;
     vec4  MouseFar;
     float PxPerRad;
-    float Selection;
     uint meshVertCapacity;
     uint meshIdxCapacity;
     uint lineVertCapacity;
@@ -52,6 +51,7 @@ vec3 bezierDeriv(vec4 P[4], float u) {
     vec3 c = 3.0 * (P[3].xyz - P[2].xyz);
     return a*(1.0-u)*(1.0-u) + b*(1.0-u)*u + c*u*u;
 }
+
 float point2Mouse(vec3 pt) {
     vec3 dir = normalize(MouseFar.xyz - MouseNear.xyz);
     vec3 toN = pt - MouseNear.xyz;
@@ -158,12 +158,10 @@ void main() {
     int numSegs = max(2, int(floor(tess * 0.5 + 0.5)) * 2); // nearest even, same as hw
 
     // selection logic
-    float prevDist  = point2Mouse(prevPos);
-    bool prevHover = Selection != 0.0 && prevDist < a.halfExt.x * 9.0;
-    vec4 prevColor = prevHover ? unpackUnorm4x8(-a.color) : baseColor;
-    if (prevHover) {
+    float prevDist = point2Mouse(prevPos);
+    if (prevDist < a.halfExt.x * 9.0) {
         uint ac = atomicAdd(selCount, 1);
-        if (ac < 16) {
+        if (ac < 1024) {
             IDs[ac] = int(idx);
             Dists[ac] = prevDist;
         }
@@ -182,24 +180,21 @@ void main() {
             return;
         uint lv = 0; // local vertex offset inside this curve
         uint li = 0; // local index offset inside this curve
-        emitLineVert(vOff, lv, VertexOut(MVP * vec4(bezier(b.P, 0.0), 1.0), prevColor));
+        emitLineVert(vOff, lv, VertexOut(MVP * vec4(bezier(b.P, 0.0), 1.0), baseColor));
         for (int seg = 0; seg < numSegs; seg++) {
             float u = float(seg + 1) / float(numSegs);
             vec3 pos = bezier(b.P, u);
 
             float idist = point2Mouse(pos);
-            bool hover = Selection != 0.0 && idist < a.halfExt.x * 9.0;
-            vec4 ptCol = hover ? unpackUnorm4x8(-a.color) : baseColor;
-
-            if (hover) {
+            if (idist < a.halfExt.x * 9.0) {
                 uint ac = atomicAdd(selCount, 1);
-                if (ac < 16) {
+                if (ac < 1024) {
                     IDs[ac] = int(idx);
                     Dists[ac] = idist;
                 }
             }
 
-            emitLineVert(vOff, lv, VertexOut(MVP * vec4(pos, 1.0), ptCol));
+            emitLineVert(vOff, lv, VertexOut(MVP * vec4(pos, 1.0), baseColor));
             emitLineIdx(iOff, li, vOff+seg, vOff+seg+1);
         }
         return;
@@ -230,7 +225,7 @@ void main() {
 
     // first ring
     for (int c = 0; c < 4; c++)
-        emitMeshVert(vOff, lv, makePoint(prevPos, prevN, prevB, a.halfExt, corners[c], prevColor, false, c));
+        emitMeshVert(vOff, lv, makePoint(prevPos, prevN, prevB, a.halfExt, corners[c], baseColor, false, c));
 
     emitMeshIdx(iOff, li, vOff+2, vOff+1, vOff+0);
     emitMeshIdx(iOff, li, vOff+3, vOff+2, vOff+0);
@@ -249,12 +244,9 @@ void main() {
         vec3 B = normalize(cross(T, N));
 
         float idist = point2Mouse(pos);
-        bool hover = Selection != 0.0 && idist < a.halfExt.x * 9.0;
-        vec4 ptCol = hover ? unpackUnorm4x8(-a.color) : baseColor;
-
-        if (hover) {
+        if (idist < a.halfExt.x * 9.0) {
             uint ac = atomicAdd(selCount, 1);
-            if (ac < 16) {
+            if (ac < 1024) {
                 IDs[ac] = int(idx);
                 Dists[ac] = idist;
             }
@@ -262,7 +254,7 @@ void main() {
 
         uint nextRing = lv;
         for (int c = 0; c < 4; c++)
-            emitMeshVert(vOff, lv, makePoint(pos, N, B, a.halfExt, corners[c], ptCol, false, c));
+            emitMeshVert(vOff, lv, makePoint(pos, N, B, a.halfExt, corners[c], baseColor, false, c));
 
         // 4 faces, each 2 triangles = 8 triangles per segment
         for (int side = 0; side < 4; side++) {
@@ -279,7 +271,7 @@ void main() {
         }
 
         prevRing = nextRing;
-        prevPos = pos; prevN = N; prevB = B; prevColor = ptCol;
+        prevPos = pos; prevN = N; prevB = B;
     }
 
     emitMeshIdx(iOff, li, vOff+prevRing+0, vOff+prevRing+1, vOff+prevRing+2);

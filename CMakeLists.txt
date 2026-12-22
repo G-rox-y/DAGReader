@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 # project init
-project(DAGReader VERSION 1.0.7)
+project(DAGReader VERSION 1.0.8)
 
 # default build type is debug
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)

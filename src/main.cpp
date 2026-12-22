@@ -19,8 +19,8 @@
 // [] - Adding compute shaders for RMF calculations
 // [] - Add Maxent as default layout
 // [] - 2D control scheme
-// [] - Replace realtime gpu side hover highlighting with cpu side highlighting
-// [] - Rethink the selection mechanism to be always active
+// [x] - Replace realtime gpu side hover highlighting with cpu side highlighting
+// [x] - Rethink the selection mechanism to be always active
 // [x] - Draw faraway segments as lines
 // [-] - Adjust CMake to try to search for modules instead of just fetching by default
 // [] - add CMake install

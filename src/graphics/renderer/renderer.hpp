@@ -51,11 +51,10 @@ private:
         glm::vec4 MouseNear; // 80
         glm::vec4 MouseFar; // 96
         float PxPerRad; // 112
-        float Selection; // 116 (0.0 or 1.0)
-        uint32_t meshVertCapacity; // 120
-        uint32_t meshIdxCapacity; // 124
-        uint32_t lineVertCapacity; // 128
-        uint32_t lineIdxCapacity; // 132
+        uint32_t meshVertCapacity; // 116
+        uint32_t meshIdxCapacity; // 120
+        uint32_t lineVertCapacity; // 124
+        uint32_t lineIdxCapacity; // 128
     };
 
     // --- data
@@ -120,7 +119,7 @@ private:
     bool m_overflowSkipDraw = false;
 
     // --- shader info return
-    static constexpr size_t MAX_SELECTIONS = 16;
+    static constexpr size_t MAX_SELECTIONS = 1024; // dont forget to update the shader if changing this
 
     struct selections {
         int ids[MAX_SELECTIONS];
@@ -166,7 +165,6 @@ public:
     void setMouseNear(const glm::vec3& v){ m_pendingUBO.MouseNear = glm::vec4(v, 0.f); }
     void setMouseFar(const glm::vec3& v){ m_pendingUBO.MouseFar = glm::vec4(v, 0.f); }
     void setPxPerRad(float v){ m_pendingUBO.PxPerRad = v; }
-    void setSelection(bool on){ m_pendingUBO.Selection = on ? 1.0f : 0.0f; }
     // uploads the cached uniforms into the mapped UBO
     void uploadUBO();
     // get mesh element number (as debug info)

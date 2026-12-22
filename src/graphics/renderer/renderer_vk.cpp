@@ -114,13 +114,13 @@ void Renderer::createVulkanResources()
     
     // host-visible: we map/unmap it every frame to reset the counters to zero
     createVmaBuffer(alloc, 5 * sizeof(uint32_t),
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VMA_MEMORY_USAGE_AUTO,
         VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT,
         m_drawCountsBuffer, m_drawCountsAlloc);
 
     // --- readback buffer (host-visible, persistently mapped) ---
-    // holds a copy of drawCounts (3 uint) + selection (selections struct)
+    // holds a copy of drawCounts (5 uint) + selection (selections struct)
     VkDeviceSize readbackSize = 5 * sizeof(uint32_t) + sizeof(selections);
     createVmaBuffer(alloc, readbackSize,
         VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -472,7 +472,10 @@ void Renderer::onRenderPassChanged(const VulkanContext& ctx)
     rebuildPipelines();
 }
 
+static bool compute_drawn = false;
+
 void Renderer::drawCompute(VkCommandBuffer cmd) {
+    compute_drawn = false;
     std::unique_lock lk(m_ownership, std::try_to_lock);
     if (!lk.owns_lock() || !m_vk) return;
 
@@ -481,6 +484,8 @@ void Renderer::drawCompute(VkCommandBuffer cmd) {
 
     if (m_indexSize == 0 || !m_computePipeline) return;
 
+    compute_drawn = true;
+
     // upload per-frame UBO
     m_pendingUBO.meshVertCapacity = static_cast<uint32_t>(m_meshVertCapacity);
     m_pendingUBO.meshIdxCapacity  = static_cast<uint32_t>(m_meshIndCapacity);
@@ -488,14 +493,17 @@ void Renderer::drawCompute(VkCommandBuffer cmd) {
     m_pendingUBO.lineIdxCapacity  = static_cast<uint32_t>(m_lineIndCapacity);
     uploadUBO();
 
-    // reset counters on the device (3 uints = 0)
+    // reset counters
     uint32_t zeroes[5] = {0, 0, 0, 0, 0};
-    void* countsMapped = nullptr;
-    if (vmaMapMemory(m_vk->allocator, m_drawCountsAlloc, &countsMapped) == VK_SUCCESS){
-        std::memcpy(countsMapped, zeroes, sizeof(zeroes));
-        vmaUnmapMemory(m_vk->allocator, m_drawCountsAlloc);
-        vmaFlushAllocation(m_vk->allocator, m_drawCountsAlloc, 0, sizeof(zeroes));
-    }
+    vkCmdUpdateBuffer(cmd, m_drawCountsBuffer, 0, sizeof(zeroes), zeroes);
+
+    // ensure the update is visible before compute reads/writes it
+    VkMemoryBarrier initBarrier{};
+    initBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    initBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    initBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &initBarrier, 0, nullptr, 0, nullptr);
 
     // grow output buffers if the last frame overflowed them
     // type 0 = vertex buffer, type 1 = index buffer
@@ -558,7 +566,7 @@ void Renderer::drawCompute(VkCommandBuffer cmd) {
 
 void Renderer::processComputeResults()
 {
-    if (!m_readbackMapped) return;
+    if (!m_readbackMapped || !compute_drawn) return;
     vmaInvalidateAllocation(m_vk->allocator, m_readbackAlloc, 0, VK_WHOLE_SIZE);
 
     const auto* counts = reinterpret_cast<const uint32_t*>(m_readbackMapped);
@@ -586,6 +594,9 @@ void Renderer::processComputeResults()
         }
     }
     m_selectionID = bestID;
+
+    clearGroup(-4); // -4 is the hover group id
+    addMouseSelectionToGroup(-4);
 }
 
 void Renderer::drawGraphics(VkCommandBuffer cmd) {

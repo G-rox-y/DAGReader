@@ -329,6 +329,8 @@ void Window::initVulkan()
         .require_api_version(1, 2, 0)
         .set_app_version(DAGR_VERSION_MAJOR, DAGR_VERSION_MINOR, DAGR_VERSION_MICRO)
         .request_validation_layers(true)
+        .add_validation_feature_enable(VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT)
+        .add_validation_feature_enable(VK_VALIDATION_FEATURE_ENABLE_BEST_PRACTICES_EXT)
         .use_default_debug_messenger()
         .build();
 #else

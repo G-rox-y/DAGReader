@@ -691,13 +691,12 @@ void Controller::resetGraph(){
 }
 
 void Controller::refreshGraph(){
-    spdlog::info("Task: REFRESH_GRAPH");
-    
     static float prevSegWidth = 0.f, prevLinkWidth = 0.f;
 
     glm::u8vec4 segColor = channel->segment_color_packed.load();
     glm::u8vec4 linkColor = channel->link_color_packed.load();
     glm::u8vec4 selectionColor = channel->selected_color_packed.load();
+    glm::u8vec4 hoverColor = channel->hover_color_packed.load();
 
     float segWidth = channel->segment_widths.load(), linkWidth = channel->link_widths.load();
 
@@ -831,6 +830,11 @@ void Controller::refreshGraph(){
     channel->renderer->activateGroup(groups::SELECTION);
     channel->renderer->changeGroupColors(selectionColor);
     channel->renderer->deactivateGroup(groups::SELECTION);
+
+    // refresh hover group
+    channel->renderer->activateGroup(groups::HOVER);
+    channel->renderer->changeGroupColors(hoverColor);
+    channel->renderer->deactivateGroup(groups::HOVER);
 }
 
 Controller::Controller(infoExchange* c) : channel(c)
@@ -906,9 +910,9 @@ void Controller::run()
 {
     bool shouldExit = false;
     while(!shouldExit){
-        spdlog::debug("Controller waiting for a task...");
         tasks::controllerTask t = channel->waitForTask();
-        spdlog::debug("Controller recieved a task");
+        if (t != tasks::REFRESH_GRAPH) // dont report this cause it happens every frame
+            spdlog::debug("Controller recieved a task");
 
         if (t == tasks::OPEN_NFD || t == tasks::OPEN_PATH)
             handleFile(t);
@@ -940,6 +944,7 @@ void Controller::run()
             shouldExit = true;
         } // exit shouldnt be checked like this but by some atomic bool in infochannel that shuts down the while
 
-        spdlog::info("TASK DONE");
+        if (t != tasks::REFRESH_GRAPH)
+            spdlog::info("TASK DONE");
     }
 }

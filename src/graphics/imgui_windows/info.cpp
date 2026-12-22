@@ -14,7 +14,6 @@ void info::draw()
         csvAttached = gfa->hasAttachedCSV();
 
     std::string csvText = csvAttached ? "CSV ATTACHED" : "";
-    std::string selText = channel->selection_mode.load() ? "SELECTION MODE ACTIVE" : "";
     std::string version = "DAGReader v" DAGR_VERSION_STRING;
 
     // FPS measurement
@@ -33,8 +32,6 @@ void info::draw()
     std::string meshSize = "Drawn elements: " + std::to_string(meshElNum);
 
     float maxWidth = ImGui::CalcTextSize(version.c_str()).x;
-    if (!selText.empty())
-        maxWidth = std::max(maxWidth, ImGui::CalcTextSize(selText.c_str()).x);
     if (!csvText.empty())
         maxWidth = std::max(maxWidth, ImGui::CalcTextSize(csvText.c_str()).x);
     maxWidth = std::max(maxWidth, ImGui::CalcTextSize(fps.c_str()).x);
@@ -56,12 +53,6 @@ void info::draw()
 
     if (ImGui::Begin("Lower-Right HUD", nullptr, flags)) {
         float avail = ImGui::GetContentRegionAvail().x;
-
-        if (!selText.empty()) {
-            float w = ImGui::CalcTextSize(selText.c_str()).x;
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - w));
-            ImGui::Text("%s", selText.c_str());
-        }
 
         if (!csvText.empty()) {
             float w = ImGui::CalcTextSize(csvText.c_str()).x;

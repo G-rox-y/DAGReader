@@ -81,8 +81,6 @@ void Window::setGLFWCallbacks()
         CallbackData* data = static_cast<CallbackData*>(glfwGetWindowUserPointer(window));
         if (key == GLFW_KEY_H && action == GLFW_RELEASE)
             data->channel->controls_window_toggled.store(!data->channel->controls_window_toggled.load());
-        if (key == GLFW_KEY_X && action == GLFW_RELEASE)
-            data->channel->selection_mode.store(!data->channel->selection_mode.load());
         if (key == GLFW_KEY_R && action == GLFW_RELEASE)
             data->channel->cam->resetView();
         if (key == GLFW_KEY_U && action == GLFW_RELEASE){
@@ -107,9 +105,8 @@ void Window::setGLFWCallbacks()
 
         if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE) {
             CallbackData* data = static_cast<CallbackData*>(glfwGetWindowUserPointer(window));
-            if (data->channel->selection_mode.load())
-                if(data->channel->renderer->addMouseSelectionToGroup(groups::SELECTION))
-                    data->channel->addControllerTask(tasks::REFRESH_GRAPH);
+            if(data->channel->renderer->addMouseSelectionToGroup(groups::SELECTION))
+                data->channel->addControllerTask(tasks::REFRESH_GRAPH);
         }
     });
 
@@ -149,7 +146,7 @@ void Window::manageGLFWInputs()
     double mouse_xpos, mouse_ypos;
     glfwGetCursorPos(m_window, &mouse_xpos, &mouse_ypos);
     mouse_xpos = 2.0 * mouse_xpos / static_cast<double>(m_fb_width) - 1.0;
-    mouse_ypos = -2.0 * mouse_ypos / static_cast<double>(m_fb_height) + 1.0;
+    mouse_ypos = 2.0 * mouse_ypos / static_cast<double>(m_fb_height) - 1.0;
     glm::mat4 invMVP = glm::inverse(channel->cam->getMat());
     glm::vec4 mouseNear = invMVP * glm::vec4(mouse_xpos, mouse_ypos, -1.0, 1.0);
     glm::vec4 mouseFar = invMVP * glm::vec4(mouse_xpos, mouse_ypos, 1.0, 1.0);

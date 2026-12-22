@@ -14,7 +14,7 @@ void controls::draw()
         "LShift(hold) - Speed up movement",
         "R - Reset position",
         "#Selection",
-        "X - Toggle selection mode",
+        "Left Click - Select",
         "F - Focus on selection",
         "U - Unselect all selections",
         "#",

@@ -19,6 +19,7 @@ namespace tasks{
 
 namespace groups{
     enum rendererGroup {
+        HOVER = -4,
         SELECTION = -3,
         LINK = -2,
         SEGMENT = -1
@@ -51,7 +52,6 @@ public:
     // a queue containing paths for the controller tasks (some tasks get additional path arguments)
     // helper functions for those variables
     void addControllerTask(tasks::controllerTask task){
-        spdlog::debug("Sending a task to the controller");
         {   std::scoped_lock lk(controller_tasks_mut);
             controller_tasks.push(task);
         }
@@ -164,6 +164,7 @@ public:
     std::atomic<glm::u8vec4> segment_color_packed{glm::u8vec4(255, 50, 180, 175)};
     std::atomic<glm::u8vec4> link_color_packed{glm::u8vec4(230, 190, 80, 255)};
     std::atomic<glm::u8vec4> selected_color_packed{glm::u8vec4(140, 180, 220, 230)};
+    std::atomic<glm::u8vec4> hover_color_packed{glm::u8vec4(140, 220, 150, 230)};
     std::atomic<glm::u8vec4> err_color{glm::u8vec4(255, 0, 0, 255)};
 
     enum colScheme { NONE, RANDOM, DEPTH, LENGTH };
@@ -174,8 +175,6 @@ public:
     
     std::atomic<float> link_widths{0.015f};
     std::atomic<float> segment_widths{0.06f};
-
-    std::atomic<bool> selection_mode{false};
 
     // what to hide
 private:
