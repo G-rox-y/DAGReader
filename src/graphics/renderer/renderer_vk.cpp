@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 
-#include "bezier_comp.hpp"
+#include "bezier_RMF_comp.hpp"
+#include "bezier_SF_comp.hpp"
 #include "vertex_mesh_vert.hpp"
 #include "vertex_line_vert.hpp"
 #include "fragment_frag.hpp"
@@ -95,8 +96,8 @@ void Renderer::createVulkanResources()
 
     // --- mesh output + index + draw-counts buffers (device-local SSBOs) ---
     // initial small capacity, grown in drawCompute as needed
-    m_meshVertCapacity = m_lineVertCapacity = 4096;
-    m_meshIndCapacity = m_lineIndCapacity = 4096;
+    m_meshVertCapacity = m_lineVertCapacity = 65536;
+    m_meshIndCapacity = m_lineIndCapacity = 65536;
     
     createVmaBuffer(alloc, m_meshVertCapacity * sizeof(VertexOut),
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
@@ -210,7 +211,7 @@ void Renderer::createGraphicsPipeline(int mode, VkShaderModule& vertMod, VkShade
         else if (mode == 1){
             rasterizer.polygonMode = VK_POLYGON_MODE_LINE;
         }
-        rasterizer.lineWidth = 0.5f;
+        rasterizer.lineWidth = 1.f;
         
         VkPipelineMultisampleStateCreateInfo multisample{};
         multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
@@ -306,7 +307,8 @@ void Renderer::rebuildPipelines()
             spdlog::error("vkCreateShaderModule failed");
         return m;
     };
-    compMod = makeModule(embedded_shaders::bezier_comp, embedded_shaders::bezier_comp_size);
+    if (m_useRMF) compMod = makeModule(embedded_shaders::bezier_RMF_comp, embedded_shaders::bezier_RMF_comp_size);
+    else compMod = makeModule(embedded_shaders::bezier_SF_comp, embedded_shaders::bezier_SF_comp_size);
     vertMeshMod = makeModule(embedded_shaders::vertex_mesh_vert, embedded_shaders::vertex_mesh_vert_size);
     vertLineMod = makeModule(embedded_shaders::vertex_line_vert, embedded_shaders::vertex_line_vert_size);
     fragMod = makeModule(embedded_shaders::fragment_frag, embedded_shaders::fragment_frag_size);
@@ -486,13 +488,6 @@ void Renderer::drawCompute(VkCommandBuffer cmd) {
 
     compute_drawn = true;
 
-    // upload per-frame UBO
-    m_pendingUBO.meshVertCapacity = static_cast<uint32_t>(m_meshVertCapacity);
-    m_pendingUBO.meshIdxCapacity  = static_cast<uint32_t>(m_meshIndCapacity);
-    m_pendingUBO.lineVertCapacity = static_cast<uint32_t>(m_lineVertCapacity);
-    m_pendingUBO.lineIdxCapacity  = static_cast<uint32_t>(m_lineIndCapacity);
-    uploadUBO();
-
     // reset counters
     uint32_t zeroes[5] = {0, 0, 0, 0, 0};
     vkCmdUpdateBuffer(cmd, m_drawCountsBuffer, 0, sizeof(zeroes), zeroes);
@@ -531,6 +526,12 @@ void Renderer::drawCompute(VkCommandBuffer cmd) {
     resizeBuffer(5, true, m_lastLineVertNum, m_lineVertCapacity, m_lineBuffer, m_lineAlloc);
     resizeBuffer(6, false, m_lastLineIndNum, m_lineIndCapacity, m_lineIndexBuffer, m_lineIndexAlloc);
     
+    // upload per-frame UBO
+    m_pendingUBO.meshVertCapacity = static_cast<uint32_t>(m_meshVertCapacity);
+    m_pendingUBO.meshIdxCapacity  = static_cast<uint32_t>(m_meshIndCapacity);
+    m_pendingUBO.lineVertCapacity = static_cast<uint32_t>(m_lineVertCapacity);
+    m_pendingUBO.lineIdxCapacity  = static_cast<uint32_t>(m_lineIndCapacity);
+    uploadUBO();
 
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_computePipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipelineLayout, 0, 1, &m_descriptorSet, 0, nullptr);
@@ -541,9 +542,9 @@ void Renderer::drawCompute(VkCommandBuffer cmd) {
     VkMemoryBarrier mb{};
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
     mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
+    mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
                          0, 1, &mb, 0, nullptr, 0, nullptr);
 
     // copy drawCounts + selection into the host-visible readback buffer

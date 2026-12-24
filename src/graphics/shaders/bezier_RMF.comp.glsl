@@ -106,9 +106,23 @@ float computeTess(ControlPoints b, float halfExt) {
     return clamp(tess, 2.0, maxAllowedTess);
 }
 
+// Curve frame helpers
+struct Frame { vec3 T; vec3 N; vec3 B; };
+
+// this function expects F.T to be set
+void calcRMF(inout Frame F, in Frame Fprev, vec3 v1) {
+    float c1 = 2/dot(v1, v1);
+    vec3 NprevL = Fprev.N - c1 * dot(v1, Fprev.N) * v1;
+    vec3 TprevL = Fprev.T - c1 * dot(v1, Fprev.T) * v1;
+    vec3 v2 = F.T - TprevL;
+    float c2 = 2/dot(v2, v2);
+    F.N = NprevL - c2 * dot(v2, NprevL) * v2;
+    F.B = cross(F.T, F.N);
+}
+
 // i = corner index, used only for body shading (i%2==0 -> darken)
-VertexOut makePoint(vec3 p, vec3 N, vec3 B, vec2 h, ivec2 cor, vec4 col, bool end, int i) {
-    vec3 world = p + h.x * cor.x * N + h.y * cor.y * B;
+VertexOut makePoint(vec3 p, Frame F, vec2 h, ivec2 cor, vec4 col, bool end, int i) {
+    vec3 world = p + h.x * cor.x * F.N + h.y * cor.y * F.B;
     vec4 c = col;
     if (i%2==0) c.rgb *= 0.9;
     return VertexOut(MVP * vec4(world, 1.0), c);
@@ -150,20 +164,19 @@ void main() {
             return;
     }
 
-    vec3 prevPos = bezier(b.P, 0.0);
-    vec3 prevT = normalize(bezierDeriv(b.P, 0.0));
-
     // tesselation data
     float tess = computeTess(b, a.halfExt.x);
     int numSegs = max(2, int(floor(tess * 0.5 + 0.5)) * 2); // nearest even, same as hw
 
+    vec3 Pos0 = bezier(b.P, 0.0);
+
     // selection logic
-    float prevDist = point2Mouse(prevPos);
-    if (prevDist < a.halfExt.x * 9.0) {
+    float D0 = point2Mouse(Pos0);
+    if (D0 < a.halfExt.x * 9.0) {
         uint ac = atomicAdd(selCount, 1);
         if (ac < 1024) {
             IDs[ac] = int(idx);
-            Dists[ac] = prevDist;
+            Dists[ac] = D0;
         }
     }
 
@@ -201,13 +214,10 @@ void main() {
     }
 
     // init frame data
-    vec3 T0 = normalize(3.0 * (b.P[1].xyz - b.P[0].xyz));
-    vec3 ref = (abs(T0.y) > 0.9) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-    vec3 N0 = normalize(cross(ref, T0));
-
-    float flipA = (1.5708 / 3.0) * 1.0; // segNum at u=0 is always 1
-    vec3 prevN = normalize(N0 * cos(flipA) + cross(prevT, N0) * sin(flipA) + prevT * dot(T0, N0) * (1.0 - cos(flipA)));
-    vec3 prevB = normalize(cross(prevT, prevN));
+    Frame F0;
+    F0.T = normalize(bezierDeriv(b.P, 0.0));
+    F0.N = normalize(cross(((abs(F0.T.y) > 0.9) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)), F0.T));
+    F0.B = cross(F0.T, F0.N);
 
     // data for index buffer
     uint nRings = uint(numSegs) + 1; //shared seams
@@ -225,23 +235,21 @@ void main() {
 
     // first ring
     for (int c = 0; c < 4; c++)
-        emitMeshVert(vOff, lv, makePoint(prevPos, prevN, prevB, a.halfExt, corners[c], baseColor, false, c));
+        emitMeshVert(vOff, lv, makePoint(Pos0, F0, a.halfExt, corners[c], baseColor, false, c));
 
     emitMeshIdx(iOff, li, vOff+2, vOff+1, vOff+0);
     emitMeshIdx(iOff, li, vOff+3, vOff+2, vOff+0);
 
     uint prevRing = 0; // local vertex index where the previous ring starts
-
+    Frame prevFrame = F0;
+    vec3 prevPos = Pos0;
     // body segments + end cap
-    for (int seg = 0; seg < numSegs; seg++) {
-        float u = float(seg + 1) / float(numSegs);
+    for (int seg = 1; seg <= int(numSegs); seg++) {
+        float u = float(seg) / float(numSegs);
         vec3 pos = bezier(b.P, u);
-        vec3 T = normalize(bezierDeriv(b.P, u));
-
-        int segNum = int(u * tess) % 3 + 1;
-        float flipAng = (1.5708 / 3.0) * segNum;
-        vec3 N = normalize(N0 * cos(flipAng) + cross(T, N0) * sin(flipAng) + T * dot(T0, N0) * (1.0 - cos(flipAng)));
-        vec3 B = normalize(cross(T, N));
+        Frame F;
+        F.T = normalize(bezierDeriv(b.P, u));
+        calcRMF(F, prevFrame, pos-prevPos);
 
         float idist = point2Mouse(pos);
         if (idist < a.halfExt.x * 9.0) {
@@ -254,7 +262,7 @@ void main() {
 
         uint nextRing = lv;
         for (int c = 0; c < 4; c++)
-            emitMeshVert(vOff, lv, makePoint(pos, N, B, a.halfExt, corners[c], baseColor, false, c));
+            emitMeshVert(vOff, lv, makePoint(pos, F, a.halfExt, corners[c], baseColor, false, c));
 
         // 4 faces, each 2 triangles = 8 triangles per segment
         for (int side = 0; side < 4; side++) {
@@ -271,7 +279,8 @@ void main() {
         }
 
         prevRing = nextRing;
-        prevPos = pos; prevN = N; prevB = B;
+        prevFrame = F;
+        prevPos = pos;
     }
 
     emitMeshIdx(iOff, li, vOff+prevRing+0, vOff+prevRing+1, vOff+prevRing+2);

@@ -64,7 +64,7 @@ fetch_dep(glm https://github.com/g-truc/glm 1.0.3)
 fetch_dep(imgui https://github.com/ocornut/imgui v1.93.1)
 fetch_dep(nfd https://github.com/btzy/nativefiledialog-extended v1.3.0)
 fetch_dep(spdlog https://github.com/gabime/spdlog v1.17.0)
-fetch_dep(inipp https://github.com/mcmtroffaes/inipp 3f224f1eed7a67d5d7e5fc8cab72de02a056b966)
+fetch_dep(inipp https://github.com/mcmtroffaes/inipp 0de5859d2ecea42991120b68168c46b79565d7d7)
 fetch_dep(rapidcsv https://github.com/d99kris/rapidcsv v9.09)
 
 FetchContent_MakeAvailable(glfw vma vk-bootstrap glm imgui nfd spdlog inipp rapidcsv)
@@ -131,15 +131,20 @@ configure_file("${CMAKE_SOURCE_DIR}/src/cmakevars.hpp.in" "${PROJECT_BINARY_DIR}
 
 # compile shaders, then embed them as arrays
 set(SHADER_SOURCES
-    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/bezier.comp
-    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex_mesh.vert
-    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex_line.vert
-    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/fragment.frag
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/bezier_SF.comp.glsl
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/bezier_RMF.comp.glsl
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex_mesh.vert.glsl
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex_line.vert.glsl
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/fragment.frag.glsl
 )
+
+if (NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+    set(GLSLANG_FLAGS "-g")
+endif()
 
 set(GENERATED_SHADER_SOURCES)
 foreach(shader_src ${SHADER_SOURCES})
-    get_filename_component(shader_name "${shader_src}" NAME)
+    get_filename_component(shader_name "${shader_src}" NAME_WLE)
     string(REPLACE "." "_" cpp_name "${shader_name}")
     set(spv_file "${PROJECT_BINARY_DIR}/src/${shader_name}.spv")
     set(cpp_file "${PROJECT_BINARY_DIR}/src/${cpp_name}.cpp")
@@ -147,7 +152,7 @@ foreach(shader_src ${SHADER_SOURCES})
 
     add_custom_command(
         OUTPUT ${spv_file}
-        COMMAND ${GLSLANG_VALIDATOR} -V ${shader_src} -o ${spv_file}
+        COMMAND ${GLSLANG_VALIDATOR} -V ${shader_src} -o ${spv_file} ${GLSLANG_FLAGS}
         DEPENDS ${shader_src}
         COMMENT "Compiling ${shader_name}"
     )

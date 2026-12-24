@@ -176,6 +176,14 @@ void menuBar::draw()
             ImGui::SameLine();
             HelpMarker("Toggle multialiasing, this may help for graphical performance on larger graphs");
 
+            bool rmf = channel->use_RMF.load();
+            if (ImGui::Checkbox("RMF", &rmf)){
+                channel->use_RMF.store(rmf);
+                channel->renderer->useRMF(rmf);
+            }
+            ImGui::SameLine();
+            HelpMarker("Use Rotation Minimizing Frame for segment drawing, turning this off could increase FPS somewhat");
+
             ImGui::EndMenu();
         }
 

@@ -135,6 +135,9 @@ public:
     // fps performance
     std::atomic<int> max_fps{90};
 
+    // RMF selector
+    std::atomic<bool> use_RMF{true};
+
     // graph data
 private:
     std::string graph_name_string;

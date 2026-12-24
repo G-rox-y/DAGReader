@@ -330,7 +330,6 @@ void Window::initVulkan()
         .set_app_version(DAGR_VERSION_MAJOR, DAGR_VERSION_MINOR, DAGR_VERSION_MICRO)
         .request_validation_layers(true)
         .add_validation_feature_enable(VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT)
-        .add_validation_feature_enable(VK_VALIDATION_FEATURE_ENABLE_BEST_PRACTICES_EXT)
         .use_default_debug_messenger()
         .build();
 #else
@@ -356,7 +355,6 @@ void Window::initVulkan()
     // --- physical device + logical device ---
     VkPhysicalDeviceFeatures feat{};
     feat.fillModeNonSolid = true;
-    feat.wideLines = true;
 
     vkb::PhysicalDeviceSelector sel(m_vkbInst);
     auto pr = sel

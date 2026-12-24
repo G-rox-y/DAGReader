@@ -128,6 +128,9 @@ private:
 
     int m_selectionID = -1;
 
+    // shader type selector
+    bool m_useRMF = true;
+
 public:
     Renderer(){}
     ~Renderer();
@@ -169,6 +172,7 @@ public:
     void uploadUBO();
     // get mesh element number (as debug info)
     size_t getMeshElNum() { return m_lastMeshIndNum / 3 + m_lastLineIndNum / 2; }
+    void useRMF(bool use) { m_useRMF = use; rebuildPipelines(); }
 
 
     // --- edit (group) functions
