@@ -25,11 +25,15 @@ struct VulkanContext {
     VkQueue           graphicsQueue = VK_NULL_HANDLE;
     uint32_t          queueFamilyIndex = 0;
     VmaAllocator      allocator = VK_NULL_HANDLE;
-    VkRenderPass      renderPass = VK_NULL_HANDLE;   // color + depth, the renderer's graphics pass
+    VkRenderPass      renderPass = VK_NULL_HANDLE;   // color + depth + OIT, the renderer's graphics pass
     VkFormat          colorFormat = VK_FORMAT_UNDEFINED;
     VkFormat          depthFormat = VK_FORMAT_UNDEFINED;
     VkSampleCountFlagBits sampleCount = VK_SAMPLE_COUNT_1_BIT;
     bool              MSAA_enabled = true;
+    bool              OIT_enabled = true;    // when false, use standard alpha blending instead of OIT
+    // OIT input attachment views (owned by the Window)
+    VkImageView       accumView = VK_NULL_HANDLE;
+    VkImageView       revealView = VK_NULL_HANDLE;
 };
 
 // try to keep this a thread safe class
@@ -111,6 +115,13 @@ private:
     VkPipeline m_computePipeline = VK_NULL_HANDLE;
     VkPipeline m_graphicsPipeline_normal = VK_NULL_HANDLE;
     VkPipeline m_graphicsPipeline_lines = VK_NULL_HANDLE;
+    VkPipeline m_compositePipeline = VK_NULL_HANDLE;  // OIT compositing fullscreen triangle
+
+    // OIT composite descriptor set (separate from the main compute/OIT set)
+    VkDescriptorSetLayout m_compositeDescSetLayout = VK_NULL_HANDLE;
+    VkDescriptorPool      m_compositeDescPool = VK_NULL_HANDLE;
+    VkDescriptorSet       m_compositeDescSet = VK_NULL_HANDLE;
+    VkPipelineLayout      m_compositePipelineLayout = VK_NULL_HANDLE;
 
     // staging buffer for readback of selection + draw counts
     VkBuffer m_readbackBuffer = VK_NULL_HANDLE;
@@ -153,6 +164,7 @@ private: // helpers
     // mode 0 = normal rasterization, mode 1 = line rasterization
     void createGraphicsPipeline(int mode, VkShaderModule& vertMod, VkShaderModule& fragMod);
     void rebuildPipelines();
+    void writeCompositeDescriptorSet();  // update input attachment descriptors for OIT composite
     void updateBuffers(); // this function is going to fill the vertex buffer object with data
 public:
     void destroyVulkanResources();
@@ -162,6 +174,7 @@ public:
     // submission completes) and update m_lastIndNum / m_selectionID
     void processComputeResults();
     void drawGraphics(VkCommandBuffer cmd); // record the graphics pass (inside the color/depth render pass) into cmd
+    void drawComposite(VkCommandBuffer cmd); // record the OIT composite fullscreen triangle (subpass 1)
     // shader uniform setters (window updates these each frame before draw)
     void setMVP(const glm::mat4& m){ m_pendingUBO.MVP = m; }
     void setCamPos(const glm::vec3& v){ m_pendingUBO.CamPos = glm::vec4(v, 0.f); }

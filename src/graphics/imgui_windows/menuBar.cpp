@@ -176,6 +176,15 @@ void menuBar::draw()
             ImGui::SameLine();
             HelpMarker("Toggle multialiasing, this may help for graphical performance on larger graphs");
 
+            bool oit = channel->OIT_enabled.load();
+            if (ImGui::Checkbox("OIT", &oit)){
+                channel->OIT_enabled.store(oit);
+                // request a swapchain/renderpass rebuild on the window thread
+                channel->update_window_vars.store(true);
+            }
+            ImGui::SameLine();
+            HelpMarker("Order-Independent Transparency: correct blending for overlapping transparent objects. Disabling may improve performance but causes flickering when objects overlap");
+
             bool rmf = channel->use_RMF.load();
             if (ImGui::Checkbox("RMF", &rmf)){
                 channel->use_RMF.store(rmf);

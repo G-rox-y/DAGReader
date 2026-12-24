@@ -58,7 +58,7 @@ void Window::initImgui()
     init_info.ImageCount = static_cast<uint32_t>(m_swapImageViews.size());
     init_info.Allocator = nullptr;
     init_info.PipelineInfoMain.RenderPass = m_renderPass;
-    init_info.PipelineInfoMain.Subpass = 0;
+    init_info.PipelineInfoMain.Subpass = channel->OIT_enabled.load() ? 1 : 0;  // OIT: subpass 1; standard: subpass 0
     init_info.PipelineInfoMain.MSAASamples = m_sampleCount;
     init_info.CheckVkResultFn = [](VkResult err){ if (err != VK_SUCCESS) spdlog::error("[imgui-vulkan] {}", static_cast<int>(err)); };
     if (!ImGui_ImplVulkan_Init(&init_info))

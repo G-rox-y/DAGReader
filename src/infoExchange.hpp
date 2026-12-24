@@ -132,6 +132,9 @@ public:
     // MSAA control
     std::atomic<bool> MSAA_enabled{true};
 
+    // OIT control
+    std::atomic<bool> OIT_enabled{true};
+
     // fps performance
     std::atomic<int> max_fps{90};
 

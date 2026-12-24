@@ -39,6 +39,7 @@ void Window::createSwapchainAndFramebuffer()
     if (w <= 0 || h <= 0){ w = 1; h = 1; }
 
     m_sampleCount = pickSampleCount();
+    bool oitEnabled = channel->OIT_enabled.load();
 
     vkb::SwapchainBuilder sb(m_vkbDev);
     auto sr = sb
@@ -133,96 +134,322 @@ void Window::createSwapchainAndFramebuffer()
         checkVk(vkCreateImageView(m_device, &ivci, nullptr, &m_msaaColorView), "vkCreateImageView(msaaColor)");
     }
 
-    VkAttachmentDescription attachments[3] = {};
+    if (oitEnabled) {
+        // --- OIT accum image (R16G16B16A16_SFLOAT) ---
+        {
+            VkImageCreateInfo ici{};
+            ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+            ici.imageType = VK_IMAGE_TYPE_2D;
+            ici.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+            ici.extent = {m_extent.width, m_extent.height, 1};
+            ici.mipLevels = 1;
+            ici.arrayLayers = 1;
+            ici.samples = m_sampleCount;
+            ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+            ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+            ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            checkVk(vkCreateImage(m_device, &ici, nullptr, &m_accumImage), "vkCreateImage(accum)");
+            VkMemoryRequirements req;
+            vkGetImageMemoryRequirements(m_device, m_accumImage, &req);
+            VkMemoryAllocateInfo mai{};
+            mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+            mai.allocationSize = req.size;
+            mai.memoryTypeIndex = findMemoryType(m_physDevice, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            checkVk(vkAllocateMemory(m_device, &mai, nullptr, &m_accumMem), "vkAllocateMemory(accum)");
+            checkVk(vkBindImageMemory(m_device, m_accumImage, m_accumMem, 0), "vkBindImageMemory(accum)");
 
-    // 0: color (MSAA if enabled, otherwise direct-to-swapchain)
-    attachments[0].format = m_colorFormat;
-    attachments[0].samples = m_sampleCount;
-    attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            VkImageViewCreateInfo ivci{};
+            ivci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+            ivci.image = m_accumImage;
+            ivci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            ivci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+            ivci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            checkVk(vkCreateImageView(m_device, &ivci, nullptr, &m_accumView), "vkCreateImageView(accum)");
+        }
 
-    // 1: depth (always same sample count as color)
-    attachments[1].format = m_depthFormat;
-    attachments[1].samples = m_sampleCount;
-    attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        // --- OIT reveal image (R8_UNORM) ---
+        {
+            VkImageCreateInfo ici{};
+            ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+            ici.imageType = VK_IMAGE_TYPE_2D;
+            ici.format = VK_FORMAT_R8_UNORM;
+            ici.extent = {m_extent.width, m_extent.height, 1};
+            ici.mipLevels = 1;
+            ici.arrayLayers = 1;
+            ici.samples = m_sampleCount;
+            ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+            ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+            ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            checkVk(vkCreateImage(m_device, &ici, nullptr, &m_revealImage), "vkCreateImage(reveal)");
+            VkMemoryRequirements req;
+            vkGetImageMemoryRequirements(m_device, m_revealImage, &req);
+            VkMemoryAllocateInfo mai{};
+            mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+            mai.allocationSize = req.size;
+            mai.memoryTypeIndex = findMemoryType(m_physDevice, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            checkVk(vkAllocateMemory(m_device, &mai, nullptr, &m_revealMem), "vkAllocateMemory(reveal)");
+            checkVk(vkBindImageMemory(m_device, m_revealImage, m_revealMem, 0), "vkBindImageMemory(reveal)");
 
-    uint32_t attachmentCount = 2;
-    VkAttachmentReference resolveRef{};
-    if (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) {
-        // 2: resolve target (the swapchain image, 1x, stored for presentation)
-        attachments[2].format = m_colorFormat;
-        attachments[2].samples = VK_SAMPLE_COUNT_1_BIT;
-        attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            VkImageViewCreateInfo ivci{};
+            ivci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+            ivci.image = m_revealImage;
+            ivci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            ivci.format = VK_FORMAT_R8_UNORM;
+            ivci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            checkVk(vkCreateImageView(m_device, &ivci, nullptr, &m_revealView), "vkCreateImageView(reveal)");
+        }
+    }
+
+    // --- Render pass ---
+    if (oitEnabled) {
+        // 2 subpasses: OIT accumulation → composite + ImGui
+        // Attachments:
+        //  0: color (MSAA or direct-to-swapchain) — composite output + ImGui
+        //  1: depth (MSAA)
+        //  2: accum  (MSAA) — OIT weighted color accumulation
+        //  3: reveal (MSAA) — OIT revealage
+        //  4: resolve (1x, swapchain) — only if MSAA
+
+        VkAttachmentDescription attachments[6] = {};
+
+        // 0: color
+        attachments[0].format = m_colorFormat;
+        attachments[0].samples = m_sampleCount;
+        attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+        // 1: depth
+        attachments[1].format = m_depthFormat;
+        attachments[1].samples = m_sampleCount;
+        attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+        // 2: accum
+        attachments[2].format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        attachments[2].samples = m_sampleCount;
+        attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachments[2].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachments[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachments[2].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[2].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        attachmentCount = 3;
+        attachments[2].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
-        resolveRef.attachment = 2;
-        resolveRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    }
+        // 3: reveal
+        attachments[3].format = VK_FORMAT_R8_UNORM;
+        attachments[3].samples = m_sampleCount;
+        attachments[3].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[3].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[3].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[3].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[3].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[3].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
-    VkAttachmentReference colorRef{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-    VkAttachmentReference depthRef{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
-
-    VkSubpassDescription subpass{};
-    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-    subpass.colorAttachmentCount = 1;
-    subpass.pColorAttachments = &colorRef;
-    subpass.pDepthStencilAttachment = &depthRef;
-    subpass.pResolveAttachments = (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) ? &resolveRef : nullptr;
-
-    VkSubpassDependency dep{};
-    dep.srcSubpass = VK_SUBPASS_EXTERNAL;
-    dep.dstSubpass = 0;
-    dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dep.srcAccessMask = 0;
-    dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-
-    VkRenderPassCreateInfo rpci{};
-    rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-    rpci.attachmentCount = attachmentCount;
-    rpci.pAttachments = attachments;
-    rpci.subpassCount = 1;
-    rpci.pSubpasses = &subpass;
-    rpci.dependencyCount = 1;
-    rpci.pDependencies = &dep;
-    checkVk(vkCreateRenderPass(m_device, &rpci, nullptr, &m_renderPass), "vkCreateRenderPass");
-
-    m_framebuffers.resize(m_swapImageViews.size());
-    for (size_t i = 0; i < m_swapImageViews.size(); i++){
-        VkImageView att[3];
-        uint32_t attCount = 2;
+        uint32_t attachmentCount = 4;
+        VkAttachmentReference resolveRef{};
         if (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) {
-            att[0] = m_msaaColorView;       // MSAA render target
-            att[2] = m_swapImageViews[i];   // resolve target
-            attCount = 3;
-        } else {
-            att[0] = m_swapImageViews[i];   // direct-to-swapchain
-        }
-        att[1] = m_depthView;
+            attachments[4].format = m_colorFormat;
+            attachments[4].samples = VK_SAMPLE_COUNT_1_BIT;
+            attachments[4].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            attachments[4].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            attachments[4].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            attachments[4].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            attachments[4].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            attachments[4].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            attachmentCount = 5;
 
-        VkFramebufferCreateInfo fbci{};
-        fbci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-        fbci.renderPass = m_renderPass;
-        fbci.attachmentCount = attCount;
-        fbci.pAttachments = att;
-        fbci.width = m_extent.width;
-        fbci.height = m_extent.height;
-        fbci.layers = 1;
-        checkVk(vkCreateFramebuffer(m_device, &fbci, nullptr, &m_framebuffers[i]), "vkCreateFramebuffer");
+            resolveRef.attachment = 4;
+            resolveRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        }
+
+        // Subpass 0: OIT accumulation (draw bezier curves → accum + reveal)
+        VkAttachmentReference sp0_colorRefs[2] = {
+            {2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},  // accum
+            {3, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},   // reveal
+        };
+        VkAttachmentReference sp0_depthRef = {1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+
+        VkSubpassDescription subpasses[2] = {};
+        subpasses[0].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        subpasses[0].colorAttachmentCount = 2;
+        subpasses[0].pColorAttachments = sp0_colorRefs;
+        subpasses[0].pDepthStencilAttachment = &sp0_depthRef;
+
+        // Subpass 1: Composite + ImGui (reads accum/reveal as input attachments → color)
+        VkAttachmentReference sp1_colorRef = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        VkAttachmentReference sp1_depthRef = {1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+        VkAttachmentReference sp1_inputRefs[2] = {
+            {2, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},  // accum
+            {3, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},   // reveal
+        };
+
+        subpasses[1].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        subpasses[1].colorAttachmentCount = 1;
+        subpasses[1].pColorAttachments = &sp1_colorRef;
+        subpasses[1].pDepthStencilAttachment = &sp1_depthRef;
+        subpasses[1].inputAttachmentCount = 2;
+        subpasses[1].pInputAttachments = sp1_inputRefs;
+        if (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) {
+            subpasses[1].pResolveAttachments = &resolveRef;
+        }
+
+        // Subpass dependencies
+        VkSubpassDependency deps[2] = {};
+
+        deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+        deps[0].dstSubpass = 0;
+        deps[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[0].srcAccessMask = 0;
+        deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+        deps[1].srcSubpass = 0;
+        deps[1].dstSubpass = 1;
+        deps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[1].dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+        deps[1].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+
+        VkRenderPassCreateInfo rpci{};
+        rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+        rpci.attachmentCount = attachmentCount;
+        rpci.pAttachments = attachments;
+        rpci.subpassCount = 2;
+        rpci.pSubpasses = subpasses;
+        rpci.dependencyCount = 2;
+        rpci.pDependencies = deps;
+        checkVk(vkCreateRenderPass(m_device, &rpci, nullptr, &m_renderPass), "vkCreateRenderPass");
+
+        // Framebuffers
+        m_framebuffers.resize(m_swapImageViews.size());
+        for (size_t i = 0; i < m_swapImageViews.size(); i++){
+            VkImageView att[5];
+            att[0] = (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) ? m_msaaColorView : m_swapImageViews[i];
+            att[1] = m_depthView;
+            att[2] = m_accumView;
+            att[3] = m_revealView;
+            uint32_t attCount = 4;
+            if (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) {
+                att[4] = m_swapImageViews[i];
+                attCount = 5;
+            }
+
+            VkFramebufferCreateInfo fbci{};
+            fbci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+            fbci.renderPass = m_renderPass;
+            fbci.attachmentCount = attCount;
+            fbci.pAttachments = att;
+            fbci.width = m_extent.width;
+            fbci.height = m_extent.height;
+            fbci.layers = 1;
+            checkVk(vkCreateFramebuffer(m_device, &fbci, nullptr, &m_framebuffers[i]), "vkCreateFramebuffer");
+        }
+    } else {
+        // Simple 1-subpass render pass: standard alpha blending
+        // Attachments:
+        //  0: color (MSAA or direct-to-swapchain)
+        //  1: depth (MSAA)
+        //  2: resolve (1x, swapchain) — only if MSAA
+
+        VkAttachmentDescription attachments[3] = {};
+
+        // 0: color
+        attachments[0].format = m_colorFormat;
+        attachments[0].samples = m_sampleCount;
+        attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+        // 1: depth
+        attachments[1].format = m_depthFormat;
+        attachments[1].samples = m_sampleCount;
+        attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+        uint32_t attachmentCount = 2;
+        VkAttachmentReference resolveRef{};
+        if (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) {
+            attachments[2].format = m_colorFormat;
+            attachments[2].samples = VK_SAMPLE_COUNT_1_BIT;
+            attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            attachments[2].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            attachments[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            attachments[2].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            attachments[2].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            attachmentCount = 3;
+
+            resolveRef.attachment = 2;
+            resolveRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        }
+
+        VkAttachmentReference colorRef{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        VkAttachmentReference depthRef{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+
+        VkSubpassDescription subpass{};
+        subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        subpass.colorAttachmentCount = 1;
+        subpass.pColorAttachments = &colorRef;
+        subpass.pDepthStencilAttachment = &depthRef;
+        subpass.pResolveAttachments = (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) ? &resolveRef : nullptr;
+
+        VkSubpassDependency dep{};
+        dep.srcSubpass = VK_SUBPASS_EXTERNAL;
+        dep.dstSubpass = 0;
+        dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        dep.srcAccessMask = 0;
+        dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+        VkRenderPassCreateInfo rpci{};
+        rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+        rpci.attachmentCount = attachmentCount;
+        rpci.pAttachments = attachments;
+        rpci.subpassCount = 1;
+        rpci.pSubpasses = &subpass;
+        rpci.dependencyCount = 1;
+        rpci.pDependencies = &dep;
+        checkVk(vkCreateRenderPass(m_device, &rpci, nullptr, &m_renderPass), "vkCreateRenderPass");
+
+        // Framebuffers
+        m_framebuffers.resize(m_swapImageViews.size());
+        for (size_t i = 0; i < m_swapImageViews.size(); i++){
+            VkImageView att[3];
+            uint32_t attCount = 2;
+            if (m_sampleCount > VK_SAMPLE_COUNT_1_BIT) {
+                att[0] = m_msaaColorView;
+                att[2] = m_swapImageViews[i];
+                attCount = 3;
+            } else {
+                att[0] = m_swapImageViews[i];
+            }
+            att[1] = m_depthView;
+
+            VkFramebufferCreateInfo fbci{};
+            fbci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+            fbci.renderPass = m_renderPass;
+            fbci.attachmentCount = attCount;
+            fbci.pAttachments = att;
+            fbci.width = m_extent.width;
+            fbci.height = m_extent.height;
+            fbci.layers = 1;
+            checkVk(vkCreateFramebuffer(m_device, &fbci, nullptr, &m_framebuffers[i]), "vkCreateFramebuffer");
+        }
     }
 
     // --- sync objects (recreate to match image count) ---
@@ -252,13 +479,16 @@ void Window::createSwapchainAndFramebuffer()
     m_rendererCtx.depthFormat = m_depthFormat;
     m_rendererCtx.sampleCount = m_sampleCount;
     m_rendererCtx.MSAA_enabled = channel->MSAA_enabled.load();
+    m_rendererCtx.OIT_enabled = oitEnabled;
+    m_rendererCtx.accumView = m_accumView;
+    m_rendererCtx.revealView = m_revealView;
     if (channel->renderer) channel->renderer->onRenderPassChanged(m_rendererCtx);
 
     // ImGui's main pipeline must match the new render pass and sample count
     if (ImGui::GetCurrentContext()) {
         ImGui_ImplVulkan_PipelineInfo pi{};
         pi.RenderPass = m_renderPass;
-        pi.Subpass = 0;
+        pi.Subpass = oitEnabled ? 1 : 0;  // OIT: ImGui in subpass 1; standard: subpass 0
         pi.MSAASamples = m_sampleCount;
         ImGui_ImplVulkan_CreateMainPipeline(&pi);
     }
@@ -277,6 +507,33 @@ void Window::destroySwapchainAndFramebuffer()
         vkDestroyRenderPass(m_device, m_renderPass, nullptr);
         m_renderPass = VK_NULL_HANDLE;
     }
+
+    // OIT attachments
+    if (m_revealView){
+        vkDestroyImageView(m_device, m_revealView, nullptr);
+        m_revealView = VK_NULL_HANDLE;
+    }
+    if (m_revealImage){
+        vkDestroyImage(m_device, m_revealImage, nullptr);
+        m_revealImage = VK_NULL_HANDLE;
+    }
+    if (m_revealMem){
+        vkFreeMemory(m_device, m_revealMem, nullptr);
+        m_revealMem = VK_NULL_HANDLE;
+    }
+    if (m_accumView){
+        vkDestroyImageView(m_device, m_accumView, nullptr);
+        m_accumView = VK_NULL_HANDLE;
+    }
+    if (m_accumImage){
+        vkDestroyImage(m_device, m_accumImage, nullptr);
+        m_accumImage = VK_NULL_HANDLE;
+    }
+    if (m_accumMem){
+        vkFreeMemory(m_device, m_accumMem, nullptr);
+        m_accumMem = VK_NULL_HANDLE;
+    }
+
     if (m_depthView){
         vkDestroyImageView(m_device, m_depthView, nullptr);
         m_depthView = VK_NULL_HANDLE;

@@ -4,7 +4,12 @@
 #include "bezier_SF_comp.hpp"
 #include "vertex_mesh_vert.hpp"
 #include "vertex_line_vert.hpp"
-#include "fragment_frag.hpp"
+#include "standard_mesh_vert.hpp"
+#include "standard_line_vert.hpp"
+#include "standard_frag.hpp"
+#include "oit_frag.hpp"
+#include "composite_vert.hpp"
+#include "composite_frag.hpp"
 
 namespace {
     // Create a VMA-backed buffer. usage = VkBufferUsageFlags. allocUsage controls
@@ -129,7 +134,7 @@ void Renderer::createVulkanResources()
         VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT,
         m_readbackBuffer, m_readbackAlloc, &m_readbackMapped);
 
-    // --- descriptor pool + set ---
+    // --- descriptor pool + set (main compute/OIT set) ---
     VkDescriptorPoolSize poolSizes[2] = {
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1}
@@ -171,8 +176,83 @@ void Renderer::createVulkanResources()
     writes[5].dstBinding = 8; writes[5].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; writes[5].pBufferInfo = &uboInfo;
     vkUpdateDescriptorSets(dev, 6, writes, 0, nullptr);
 
+    // --- OIT composite descriptor set layout (2 input attachments) ---
+    VkDescriptorSetLayoutBinding compositeBindings[2] = {};
+    compositeBindings[0].binding = 0;
+    compositeBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+    compositeBindings[0].descriptorCount = 1;
+    compositeBindings[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    compositeBindings[1].binding = 1;
+    compositeBindings[1].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+    compositeBindings[1].descriptorCount = 1;
+    compositeBindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    VkDescriptorSetLayoutCreateInfo cDslci{};
+    cDslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    cDslci.bindingCount = 2;
+    cDslci.pBindings = compositeBindings;
+    if (vkCreateDescriptorSetLayout(dev, &cDslci, nullptr, &m_compositeDescSetLayout) != VK_SUCCESS)
+        spdlog::error("vkCreateDescriptorSetLayout(composite) failed");
+
+    // Composite pipeline layout
+    VkPipelineLayoutCreateInfo cPlci{};
+    cPlci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    cPlci.setLayoutCount = 1;
+    cPlci.pSetLayouts = &m_compositeDescSetLayout;
+    if (vkCreatePipelineLayout(dev, &cPlci, nullptr, &m_compositePipelineLayout) != VK_SUCCESS)
+        spdlog::error("vkCreatePipelineLayout(composite) failed");
+
+    // Composite descriptor pool + set
+    VkDescriptorPoolSize cPoolSize = {VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 2};
+    VkDescriptorPoolCreateInfo cPoolci{};
+    cPoolci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    cPoolci.maxSets = 1;
+    cPoolci.poolSizeCount = 1;
+    cPoolci.pPoolSizes = &cPoolSize;
+    if (vkCreateDescriptorPool(dev, &cPoolci, nullptr, &m_compositeDescPool) != VK_SUCCESS)
+        spdlog::error("vkCreateDescriptorPool(composite) failed");
+
+    VkDescriptorSetAllocateInfo cDsai{};
+    cDsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    cDsai.descriptorPool = m_compositeDescPool;
+    cDsai.descriptorSetCount = 1;
+    cDsai.pSetLayouts = &m_compositeDescSetLayout;
+    if (vkAllocateDescriptorSets(dev, &cDsai, &m_compositeDescSet) != VK_SUCCESS)
+        spdlog::error("vkAllocateDescriptorSets(composite) failed");
+
+    // Write composite descriptor set (accum/reveal views will be updated in onRenderPassChanged)
+    writeCompositeDescriptorSet();
+
     // pipelines
     rebuildPipelines();
+}
+
+void Renderer::writeCompositeDescriptorSet()
+{
+    if (!m_compositeDescSet || !m_vk || !m_vk->accumView || !m_vk->revealView) return;
+
+    VkDescriptorImageInfo accumInfo{}, revealInfo{};
+    accumInfo.sampler = VK_NULL_HANDLE;  // input attachments don't use samplers
+    accumInfo.imageView = m_vk->accumView;
+    accumInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    revealInfo.sampler = VK_NULL_HANDLE;
+    revealInfo.imageView = m_vk->revealView;
+    revealInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    VkWriteDescriptorSet writes[2] = {};
+    writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[0].dstSet = m_compositeDescSet;
+    writes[0].dstBinding = 0;
+    writes[0].descriptorCount = 1;
+    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+    writes[0].pImageInfo = &accumInfo;
+    writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[1].dstSet = m_compositeDescSet;
+    writes[1].dstBinding = 1;
+    writes[1].descriptorCount = 1;
+    writes[1].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+    writes[1].pImageInfo = &revealInfo;
+    vkUpdateDescriptorSets(m_vk->device, 2, writes, 0, nullptr);
 }
 
 void Renderer::createGraphicsPipeline(int mode, VkShaderModule& vertMod, VkShaderModule& fragMod){
@@ -220,28 +300,59 @@ void Renderer::createGraphicsPipeline(int mode, VkShaderModule& vertMod, VkShade
         VkPipelineDepthStencilStateCreateInfo depthState{};
         depthState.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
         depthState.depthTestEnable = VK_TRUE;
-        depthState.depthWriteEnable = VK_TRUE;
+        depthState.depthWriteEnable = m_vk->OIT_enabled ? VK_FALSE : VK_TRUE;  // OIT: no depth writes; standard: yes
         depthState.depthCompareOp = VK_COMPARE_OP_LESS;
         depthState.depthBoundsTestEnable = VK_FALSE;
         depthState.stencilTestEnable = VK_FALSE;
 
-        VkPipelineColorBlendAttachmentState blendAtt{};
-        blendAtt.blendEnable = VK_TRUE;
-        blendAtt.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
-        blendAtt.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        blendAtt.colorBlendOp = VK_BLEND_OP_ADD;
-        blendAtt.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-        blendAtt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
-        blendAtt.alphaBlendOp = VK_BLEND_OP_ADD;
-        blendAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
-                                | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-
+        // Blend state depends on OIT mode
+        VkPipelineColorBlendAttachmentState oitBlendAtts[2] = {};
+        VkPipelineColorBlendAttachmentState stdBlendAtt{};
         VkPipelineColorBlendStateCreateInfo colorBlend{};
         colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
         colorBlend.logicOpEnable = VK_FALSE;
         colorBlend.logicOp = VK_LOGIC_OP_COPY;
-        colorBlend.attachmentCount = 1;
-        colorBlend.pAttachments = &blendAtt;
+
+        if (m_vk->OIT_enabled) {
+            // OIT: 2 color attachments with different blend modes
+            // Accum: additive (ONE, ONE) — accumulate weighted premultiplied color
+            oitBlendAtts[0].blendEnable = VK_TRUE;
+            oitBlendAtts[0].srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+            oitBlendAtts[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+            oitBlendAtts[0].colorBlendOp = VK_BLEND_OP_ADD;
+            oitBlendAtts[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            oitBlendAtts[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            oitBlendAtts[0].alphaBlendOp = VK_BLEND_OP_ADD;
+            oitBlendAtts[0].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
+                                         | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+
+            // Reveal: multiplicative (ZERO, ONE_MINUS_SRC_COLOR) — product of (1 - alpha)
+            oitBlendAtts[1].blendEnable = VK_TRUE;
+            oitBlendAtts[1].srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+            oitBlendAtts[1].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+            oitBlendAtts[1].colorBlendOp = VK_BLEND_OP_ADD;
+            oitBlendAtts[1].srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+            oitBlendAtts[1].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            oitBlendAtts[1].alphaBlendOp = VK_BLEND_OP_ADD;
+            oitBlendAtts[1].colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
+
+            colorBlend.attachmentCount = 2;
+            colorBlend.pAttachments = oitBlendAtts;
+        } else {
+            // Standard alpha blending: 1 color attachment
+            stdBlendAtt.blendEnable = VK_TRUE;
+            stdBlendAtt.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+            stdBlendAtt.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            stdBlendAtt.colorBlendOp = VK_BLEND_OP_ADD;
+            stdBlendAtt.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            stdBlendAtt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+            stdBlendAtt.alphaBlendOp = VK_BLEND_OP_ADD;
+            stdBlendAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
+                                       | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+
+            colorBlend.attachmentCount = 1;
+            colorBlend.pAttachments = &stdBlendAtt;
+        }
 
         VkDynamicState dynStates[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
         VkPipelineDynamicStateCreateInfo dynState{};
@@ -263,7 +374,7 @@ void Renderer::createGraphicsPipeline(int mode, VkShaderModule& vertMod, VkShade
         ci.pDynamicState = &dynState;
         ci.layout = m_pipelineLayout;
         ci.renderPass = m_vk->renderPass;
-        ci.subpass = 0;
+        ci.subpass = 0;  // always subpass 0 (OIT: accum, standard: color)
 
         if (mode == 0){
             if (vkCreateGraphicsPipelines(m_vk->device, VK_NULL_HANDLE, 1, &ci, nullptr, &m_graphicsPipeline_normal) != VK_SUCCESS)
@@ -295,8 +406,12 @@ void Renderer::rebuildPipelines()
         vkDestroyPipeline(dev, m_graphicsPipeline_lines, nullptr);
         m_graphicsPipeline_lines = VK_NULL_HANDLE;
     }
+    if (m_compositePipeline){
+        vkDestroyPipeline(dev, m_compositePipeline, nullptr);
+        m_compositePipeline = VK_NULL_HANDLE;
+    }
 
-    VkShaderModule compMod{}, vertMeshMod{}, vertLineMod{}, fragMod{};
+    VkShaderModule compMod{}, vertMeshMod{}, vertLineMod{}, oitFragMod{}, stdVertMeshMod{}, stdVertLineMod{}, stdFragMod{}, compVertMod{}, compFragMod{};
     auto makeModule = [&](const uint32_t* code, size_t bytes) -> VkShaderModule {
         VkShaderModuleCreateInfo ci{};
         ci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -311,7 +426,12 @@ void Renderer::rebuildPipelines()
     else compMod = makeModule(embedded_shaders::bezier_SF_comp, embedded_shaders::bezier_SF_comp_size);
     vertMeshMod = makeModule(embedded_shaders::vertex_mesh_vert, embedded_shaders::vertex_mesh_vert_size);
     vertLineMod = makeModule(embedded_shaders::vertex_line_vert, embedded_shaders::vertex_line_vert_size);
-    fragMod = makeModule(embedded_shaders::fragment_frag, embedded_shaders::fragment_frag_size);
+    oitFragMod = makeModule(embedded_shaders::oit_frag, embedded_shaders::oit_frag_size);
+    stdVertMeshMod = makeModule(embedded_shaders::standard_mesh_vert, embedded_shaders::standard_mesh_vert_size);
+    stdVertLineMod = makeModule(embedded_shaders::standard_line_vert, embedded_shaders::standard_line_vert_size);
+    stdFragMod = makeModule(embedded_shaders::standard_frag, embedded_shaders::standard_frag_size);
+    compVertMod = makeModule(embedded_shaders::composite_vert, embedded_shaders::composite_vert_size);
+    compFragMod = makeModule(embedded_shaders::composite_frag, embedded_shaders::composite_frag_size);
 
     // compute pipeline
     {
@@ -329,14 +449,110 @@ void Renderer::rebuildPipelines()
             spdlog::error("vkCreateComputePipelines failed");
     }
 
-    // graphics pipeline: no vertex attributes (shader reads from SSBO by gl_VertexIndex)
-    createGraphicsPipeline(0, vertMeshMod, fragMod);
-    createGraphicsPipeline(1, vertLineMod, fragMod);
+    // OIT graphics pipelines (subpass 0): no vertex attributes, shader reads from SSBO by gl_VertexIndex
+    if (m_vk->OIT_enabled) {
+        createGraphicsPipeline(0, vertMeshMod, oitFragMod);
+        createGraphicsPipeline(1, vertLineMod, oitFragMod);
+    } else {
+        createGraphicsPipeline(0, stdVertMeshMod, stdFragMod);
+        createGraphicsPipeline(1, stdVertLineMod, stdFragMod);
+    }
+
+    // Composite pipeline (subpass 1): only built when OIT is enabled
+    if (m_vk->OIT_enabled) {
+    {
+        VkPipelineShaderStageCreateInfo stages[2] = {};
+        stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        stages[0].module = compVertMod;
+        stages[0].pName = "main";
+        stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        stages[1].module = compFragMod;
+        stages[1].pName = "main";
+
+        VkPipelineVertexInputStateCreateInfo vertexInput{};
+        vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+
+        VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
+        inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+        inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+        VkPipelineViewportStateCreateInfo viewportState{};
+        viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+        viewportState.viewportCount = 1;
+        viewportState.scissorCount = 1;
+
+        VkPipelineRasterizationStateCreateInfo rasterizer{};
+        rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+        rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
+        rasterizer.cullMode = VK_CULL_MODE_NONE;
+        rasterizer.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rasterizer.lineWidth = 1.f;
+
+        VkPipelineMultisampleStateCreateInfo multisample{};
+        multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+        multisample.rasterizationSamples = m_vk->sampleCount;
+
+        VkPipelineDepthStencilStateCreateInfo depthState{};
+        depthState.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+        depthState.depthTestEnable = VK_FALSE;  // no depth needed for composite
+        depthState.depthWriteEnable = VK_FALSE;
+
+        // Blend: ONE / ONE_MINUS_SRC_ALPHA — composites OIT result over background
+        VkPipelineColorBlendAttachmentState blendAtt{};
+        blendAtt.blendEnable = VK_TRUE;
+        blendAtt.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        blendAtt.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        blendAtt.colorBlendOp = VK_BLEND_OP_ADD;
+        blendAtt.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        blendAtt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        blendAtt.alphaBlendOp = VK_BLEND_OP_ADD;
+        blendAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
+                                | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+
+        VkPipelineColorBlendStateCreateInfo colorBlend{};
+        colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+        colorBlend.logicOpEnable = VK_FALSE;
+        colorBlend.attachmentCount = 1;
+        colorBlend.pAttachments = &blendAtt;
+
+        VkDynamicState dynStates[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+        VkPipelineDynamicStateCreateInfo dynState{};
+        dynState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+        dynState.dynamicStateCount = 2;
+        dynState.pDynamicStates = dynStates;
+
+        VkGraphicsPipelineCreateInfo ci{};
+        ci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+        ci.stageCount = 2;
+        ci.pStages = stages;
+        ci.pVertexInputState = &vertexInput;
+        ci.pInputAssemblyState = &inputAssembly;
+        ci.pViewportState = &viewportState;
+        ci.pRasterizationState = &rasterizer;
+        ci.pMultisampleState = &multisample;
+        ci.pDepthStencilState = &depthState;
+        ci.pColorBlendState = &colorBlend;
+        ci.pDynamicState = &dynState;
+        ci.layout = m_compositePipelineLayout;
+        ci.renderPass = m_vk->renderPass;
+        ci.subpass = 1;  // composite subpass
+
+        if (vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &ci, nullptr, &m_compositePipeline) != VK_SUCCESS)
+            spdlog::error("vkCreateGraphicsPipelines(composite) failed");
+    }
+    } // end OIT-enabled composite pipeline
 
     if (compMod) vkDestroyShaderModule(dev, compMod, nullptr);
     if (vertMeshMod) vkDestroyShaderModule(dev, vertMeshMod, nullptr);
     if (vertLineMod) vkDestroyShaderModule(dev, vertLineMod, nullptr);
-    if (fragMod) vkDestroyShaderModule(dev, fragMod, nullptr);
+    if (oitFragMod) vkDestroyShaderModule(dev, oitFragMod, nullptr);
+    if (stdVertMeshMod) vkDestroyShaderModule(dev, stdVertMeshMod, nullptr);
+    if (stdVertLineMod) vkDestroyShaderModule(dev, stdVertLineMod, nullptr);
+    if (stdFragMod) vkDestroyShaderModule(dev, stdFragMod, nullptr);
+    if (compVertMod) vkDestroyShaderModule(dev, compVertMod, nullptr);
+    if (compFragMod) vkDestroyShaderModule(dev, compFragMod, nullptr);
 }
 
 void Renderer::updateBuffers()
@@ -440,9 +656,13 @@ void Renderer::destroyVulkanResources()
     if (m_computePipeline)  vkDestroyPipeline(dev, m_computePipeline, nullptr);
     if (m_graphicsPipeline_normal) vkDestroyPipeline(dev, m_graphicsPipeline_normal, nullptr);
     if (m_graphicsPipeline_lines) vkDestroyPipeline(dev, m_graphicsPipeline_lines, nullptr);
+    if (m_compositePipeline) vkDestroyPipeline(dev, m_compositePipeline, nullptr);
     if (m_pipelineLayout)    vkDestroyPipelineLayout(dev, m_pipelineLayout, nullptr);
+    if (m_compositePipelineLayout) vkDestroyPipelineLayout(dev, m_compositePipelineLayout, nullptr);
     if (m_descSetLayout)     vkDestroyDescriptorSetLayout(dev, m_descSetLayout, nullptr);
     if (m_descriptorPool)    vkDestroyDescriptorPool(dev, m_descriptorPool, nullptr);
+    if (m_compositeDescSetLayout) vkDestroyDescriptorSetLayout(dev, m_compositeDescSetLayout, nullptr);
+    if (m_compositeDescPool) vkDestroyDescriptorPool(dev, m_compositeDescPool, nullptr);
 
     if (m_uboMapped){ vmaUnmapMemory(alloc, m_uboAlloc); m_uboMapped = nullptr; }
     if (m_readbackMapped){ vmaUnmapMemory(alloc, m_readbackAlloc); m_readbackMapped = nullptr; }
@@ -457,11 +677,15 @@ void Renderer::destroyVulkanResources()
     destroyVmaBuffer(dev, alloc, m_drawCountsBuffer, m_drawCountsAlloc);
     destroyVmaBuffer(dev, alloc, m_readbackBuffer, m_readbackAlloc);
 
-    m_computePipeline = m_graphicsPipeline_normal = m_graphicsPipeline_lines = VK_NULL_HANDLE;
+    m_computePipeline = m_graphicsPipeline_normal = m_graphicsPipeline_lines = m_compositePipeline = VK_NULL_HANDLE;
     m_pipelineLayout  = VK_NULL_HANDLE;
+    m_compositePipelineLayout = VK_NULL_HANDLE;
     m_descSetLayout   = VK_NULL_HANDLE;
     m_descriptorPool  = VK_NULL_HANDLE;
     m_descriptorSet = VK_NULL_HANDLE;
+    m_compositeDescSetLayout = VK_NULL_HANDLE;
+    m_compositeDescPool = VK_NULL_HANDLE;
+    m_compositeDescSet = VK_NULL_HANDLE;
     m_uboBuffer = m_VB0 = m_VB1 = m_VB2 = m_meshBuffer = m_meshIndexBuffer = m_lineBuffer
         = m_lineIndexBuffer = m_drawCountsBuffer = m_readbackBuffer = VK_NULL_HANDLE;
 }
@@ -470,7 +694,9 @@ void Renderer::onRenderPassChanged(const VulkanContext& ctx)
 {
     std::lock_guard lk(m_ownership);
     m_vk = &ctx;
-    // only the graphics pipeline depends on the render pass / sample count
+    // update the composite descriptor set with new input attachment views
+    writeCompositeDescriptorSet();
+    // graphics + composite pipelines depend on the render pass / sample count
     rebuildPipelines();
 }
 
@@ -526,7 +752,7 @@ void Renderer::drawCompute(VkCommandBuffer cmd) {
     resizeBuffer(5, true, m_lastLineVertNum, m_lineVertCapacity, m_lineBuffer, m_lineAlloc);
     resizeBuffer(6, false, m_lastLineIndNum, m_lineIndCapacity, m_lineIndexBuffer, m_lineIndexAlloc);
     
-    // upload per-frame UBO
+    // upload per-frame UBO (after resize so capacities are correct)
     m_pendingUBO.meshVertCapacity = static_cast<uint32_t>(m_meshVertCapacity);
     m_pendingUBO.meshIdxCapacity  = static_cast<uint32_t>(m_meshIndCapacity);
     m_pendingUBO.lineVertCapacity = static_cast<uint32_t>(m_lineVertCapacity);
@@ -606,7 +832,7 @@ void Renderer::drawGraphics(VkCommandBuffer cmd) {
 
     if (m_overflowSkipDraw) return;
     
-    // draw things composed of triangles (normal ones)
+    // draw things composed of triangles (normal ones) — into accum + reveal (subpass 0)
     uint32_t totalMeshIndices = static_cast<uint32_t>(m_lastMeshIndNum);
     if (totalMeshIndices != 0){
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_graphicsPipeline_normal);
@@ -615,7 +841,7 @@ void Renderer::drawGraphics(VkCommandBuffer cmd) {
         vkCmdDrawIndexed(cmd, totalMeshIndices, 1, 0, 0, 0);
     }
 
-    // draw things composed of lines
+    // draw things composed of lines — into accum + reveal (subpass 0)
     uint32_t totalLineIndices = static_cast<uint32_t>(m_lastLineIndNum);
     if (totalLineIndices != 0){
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_graphicsPipeline_lines);
@@ -623,6 +849,17 @@ void Renderer::drawGraphics(VkCommandBuffer cmd) {
         vkCmdBindIndexBuffer(cmd, m_lineIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
         vkCmdDrawIndexed(cmd, totalLineIndices, 1, 0, 0, 0);
     }
+}
+
+void Renderer::drawComposite(VkCommandBuffer cmd) {
+    std::unique_lock lk(m_ownership, std::try_to_lock);
+    if (!lk.owns_lock() || !m_vk || !m_compositePipeline) return;
+
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_compositePipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            m_compositePipelineLayout, 0, 1,
+                            &m_compositeDescSet, 0, nullptr);
+    vkCmdDraw(cmd, 3, 1, 0, 0);  // fullscreen triangle
 }
 
 void Renderer::uploadUBO()

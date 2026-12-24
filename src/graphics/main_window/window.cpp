@@ -69,7 +69,8 @@ void Window::run()
         // for a pure light/dark toggle.)
         bool needRecreate = (m_extent.width == 0);
         if (channel->update_window_vars.exchange(false)){
-            if (channel->MSAA_enabled.load() != m_rendererCtx.MSAA_enabled)
+            if (channel->MSAA_enabled.load() != m_rendererCtx.MSAA_enabled
+                || channel->OIT_enabled.load() != m_rendererCtx.OIT_enabled)
                 needRecreate = true;
         }
         if (needRecreate){
@@ -149,16 +150,24 @@ void Window::run()
         rpbi.framebuffer = m_framebuffers[imageIndex];
         rpbi.renderArea.extent = m_extent;
 
-        VkClearValue clears[2] = {};
-        // Background color
+        VkClearValue clears[4] = {};
+        // 0: color (background)
         if (channel->light_mode.load()){
             clears[0].color = {{1.f, 1.f, 1.f, 1.f}};
         } else {
             clears[0].color = {{0.1f, 0.1f, 0.1f, 1.f}};
         }
+        // 1: depth
         clears[1].depthStencil.depth = 1.0f;
         clears[1].depthStencil.stencil = 0;
-        rpbi.clearValueCount = 2;
+        rpbi.clearValueCount = 2;  // standard: only color + depth
+        if (m_rendererCtx.OIT_enabled) {
+            // 2: accum = black (zero)
+            clears[2].color = {{0.f, 0.f, 0.f, 0.f}};
+            // 3: reveal = white (fully revealed = nothing occluded yet)
+            clears[3].color = {{1.f, 0.f, 0.f, 0.f}};
+            rpbi.clearValueCount = 4;
+        }
         rpbi.pClearValues = clears;
 
         vkCmdBeginRenderPass(m_cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
@@ -168,10 +177,22 @@ void Window::run()
         vkCmdSetViewport(m_cmd, 0, 1, &vp);
         vkCmdSetScissor(m_cmd, 0, 1, &scissor);
 
-        // graph rendering (draws the bezier mesh)
-        channel->renderer->drawGraphics(m_cmd);
+        // Subpass 0: graph rendering
+        if (m_rendererCtx.OIT_enabled) {
+            // OIT: draws bezier mesh into accum + reveal (subpass 0)
+            channel->renderer->drawGraphics(m_cmd);
 
-        // ImGui
+            // Transition to subpass 1: composite + ImGui
+            vkCmdNextSubpass(m_cmd, VK_SUBPASS_CONTENTS_INLINE);
+
+            // OIT composite: resolve accum/reveal into the color attachment
+            channel->renderer->drawComposite(m_cmd);
+        } else {
+            // Standard: draws directly into the color attachment (subpass 0)
+            channel->renderer->drawGraphics(m_cmd);
+        }
+
+        // ImGui (OIT: subpass 1; standard: subpass 0)
         this->recordImgui(m_cmd);
 
         vkCmdEndRenderPass(m_cmd);

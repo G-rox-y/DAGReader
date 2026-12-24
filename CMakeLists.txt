@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 # project init
-project(DAGReader VERSION 1.0.8)
+project(DAGReader VERSION 1.0.9)
 
 # default build type is debug
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -135,7 +135,12 @@ set(SHADER_SOURCES
     ${CMAKE_SOURCE_DIR}/src/graphics/shaders/bezier_RMF.comp.glsl
     ${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex_mesh.vert.glsl
     ${CMAKE_SOURCE_DIR}/src/graphics/shaders/vertex_line.vert.glsl
-    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/fragment.frag.glsl
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/standard_mesh.vert.glsl
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/standard_line.vert.glsl
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/standard.frag.glsl
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/oit.frag.glsl
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/composite.vert.glsl
+    ${CMAKE_SOURCE_DIR}/src/graphics/shaders/composite.frag.glsl
 )
 
 if (NOT CMAKE_BUILD_TYPE STREQUAL "Release")

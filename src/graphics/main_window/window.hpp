@@ -59,6 +59,14 @@ private:
     VkDeviceMemory m_msaaColorMem = VK_NULL_HANDLE;
     VkImageView    m_msaaColorView = VK_NULL_HANDLE;
 
+    // OIT accumulation and revealage attachments
+    VkImage        m_accumImage = VK_NULL_HANDLE;
+    VkDeviceMemory m_accumMem = VK_NULL_HANDLE;
+    VkImageView    m_accumView = VK_NULL_HANDLE;
+    VkImage        m_revealImage = VK_NULL_HANDLE;
+    VkDeviceMemory m_revealMem = VK_NULL_HANDLE;
+    VkImageView    m_revealView = VK_NULL_HANDLE;
+
     VkCommandPool   m_cmdPool = VK_NULL_HANDLE;
     VkCommandBuffer m_cmd = VK_NULL_HANDLE;
 
