@@ -157,7 +157,7 @@ foreach(shader_src ${SHADER_SOURCES})
 
     add_custom_command(
         OUTPUT ${spv_file}
-        COMMAND ${GLSLANG_VALIDATOR} -V ${shader_src} -o ${spv_file} ${GLSLANG_FLAGS}
+        COMMAND ${GLSLANG_VALIDATOR} -V --target-env vulkan1.1 ${shader_src} -o ${spv_file} ${GLSLANG_FLAGS}
         DEPENDS ${shader_src}
         COMMENT "Compiling ${shader_name}"
     )

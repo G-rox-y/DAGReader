@@ -1,13 +1,13 @@
 #version 450 core
 
-layout(input_attachment_index = 0, binding = 0) uniform subpassInput accumAtt;
-layout(input_attachment_index = 1, binding = 1) uniform subpassInput revealAtt;
+layout(input_attachment_index = 0, binding = 0) uniform subpassInputMS accumAtt;
+layout(input_attachment_index = 1, binding = 1) uniform subpassInputMS revealAtt;
 
 layout(location = 0) out vec4 outColor;
 
 void main() {
-    vec4  accum  = subpassLoad(accumAtt);
-    float reveal = subpassLoad(revealAtt).r;
+    vec4  accum  = subpassLoad(accumAtt, 0);
+    float reveal = subpassLoad(revealAtt, 0).r;
 
     // No transparent geometry at this pixel -> discard, keep background
     if (accum.a < 1e-5) discard;

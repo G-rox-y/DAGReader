@@ -16,7 +16,7 @@
 // [x] - Switch graphics backend to Vulkan
 // [?] - Mac support (More testing needed)
 // [x] - Add compute shaders for calculating which boxes need not be drawn at all
-// [] - Adding compute shaders for RMF calculations
+// [x] - Adding compute shaders for RMF calculations
 // [] - Add Maxent as default layout
 // [] - 2D control scheme
 // [x] - Replace realtime gpu side hover highlighting with cpu side highlighting
@@ -28,7 +28,7 @@
 // [x] - Add build.sh that checks for dependencies (based on os and compositor) and installs missing ones and builds the project and installs it
 // [] - Add physical device selection
 // [-] - Format the code with a code formatter pls
-// [] - Fix transparency flickering problem
+// [x] - Fix transparency flickering problem
 //
 // V 1.2 "The GFA1 update" Roadmap:
 // [] - Adding Fuzzy search
